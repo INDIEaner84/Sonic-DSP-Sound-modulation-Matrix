@@ -11,7 +11,7 @@
  */
 
 import {
-  generateRhythm, evaluateRhythm, compareRhythmOrder, polyrhythm,
+  generateRhythm, evaluateRhythm, compareRhythmOrder, polyrhythm, polyrhythmPattern, compareLengths,
   TIME_SIGNATURES, SUBDIVISIONS, timingVerdict,
 } from './rhythm.js';
 import {
@@ -46,6 +46,12 @@ export function createRhythmView({
   const $ = (id) => doc.getElementById(id);
   const now = () => clock.now();
 
+  /** Metronom-Klicks an/aus (der Schalter ist sichtbar, muss also wirken). */
+  function metroOn() {
+    const el2 = $('rhythmMetro');
+    return el2 ? !!el2.checked : true;
+  }
+
   const state = {
     pattern: null,
     exerciseId: 'eighths',
@@ -72,15 +78,34 @@ export function createRhythmView({
     const bpm = Number($('rhythmBpm')?.value || 90);
     const sig = $('rhythmSig')?.value || '4/4';
     const bars = Number($('rhythmBars')?.value || 2);
-    state.pattern = generateRhythm({
-      timeSignature: sig,
-      subdivision: ex.sub,
-      bars,
-      bpm,
-      seed: state.seed,
-      cells: ex.cells,
-      countInBars: 1,
-    });
+    if (ex.poly) {
+      /* Polyrhythmik: **eigenes** Muster, nicht Triolen mit Etikett.
+       *
+       * Vorher liefen die Übungen „3 gegen 2" und „3 gegen 4" als reine
+       * Triolen — gespielt wurde also nur die obere Stimme, und der Klick lag
+       * auf dem Grundpuls statt auf der Gegenstimme. Damit war es keine
+       * Polyrhythmik, sondern ein Triolen-Training mit irreführendem Namen.
+       * Jetzt kommen die Schläge aus `polyrhythmPattern`, und der Klick läuft
+       * in der Gegenstimme. */
+      state.pattern = polyrhythmPattern({
+        against: ex.poly[0],
+        over: ex.poly[1],
+        bpm,
+        bars,
+        beatsPerBar: TIME_SIGNATURES[sig] ? TIME_SIGNATURES[sig].beats : 4,
+        countInBars: 1,
+      });
+    } else {
+      state.pattern = generateRhythm({
+        timeSignature: sig,
+        subdivision: ex.sub,
+        bars,
+        bpm,
+        seed: state.seed,
+        cells: ex.cells,
+        countInBars: 1,
+      });
+    }
     state.pattern.poly = ex.poly || null;
     state.pattern.memory = !!ex.memory;
     renderTimeline();
@@ -151,12 +176,18 @@ export function createRhythmView({
     for (let b = 0; b < countBeats; b++) {
       clickNotes.push({ midi: null, time: b * beatSec, accent: b % p.beats === 0 });
     }
-    for (let b = 0; b < (p.totalSteps / p.stepsPerBeat); b++) {
-      clickNotes.push({
-        midi: null,
-        time: p.countInSeconds + b * beatSec,
-        accent: b % p.beats === 0,
-      });
+    if (p.poly && p.clicks) {
+      /* Bei Polyrhythmik ist der Klick die **Gegenstimme** — nicht der
+       * Grundpuls. Genau darin besteht die Aufgabe. */
+      for (const c of p.clicks) clickNotes.push({ midi: null, time: c.time, accent: c.accent });
+    } else {
+      for (let b = 0; b < (p.totalSteps / p.stepsPerBeat); b++) {
+        clickNotes.push({
+          midi: null,
+          time: p.countInSeconds + b * beatSec,
+          accent: b % p.beats === 0,
+        });
+      }
     }
     for (const c of clickNotes) {
       const when = (engine.ctx.currentTime + 0.08) + c.time;
@@ -210,15 +241,19 @@ export function createRhythmView({
     if (!state.pattern) buildPattern();
     const p = state.pattern;
 
-    /* Klicks planen: Count-in + Muster. */
+    /* Klicks planen: Count-in + Muster. Der Einzähler klingt **immer** —
+     * ohne ihn ist der Einstieg nicht zu treffen; das Metronom während des
+     * Musters folgt dem Schalter. */
     const beatSec = p.beatSec;
     const base = engine.ctx.currentTime + 0.1;
     const countBeats = p.countInSteps / p.stepsPerBeat;
     for (let b = 0; b < countBeats; b++) {
       engine.click(base + b * beatSec, b % p.beats === 0);
     }
-    for (let b = 0; b < p.totalSteps / p.stepsPerBeat; b++) {
-      engine.click(base + p.countInSeconds + b * beatSec, b % p.beats === 0);
+    if (metroOn()) {
+      for (let b = 0; b < p.totalSteps / p.stepsPerBeat; b++) {
+        engine.click(base + p.countInSeconds + b * beatSec, b % p.beats === 0);
+      }
     }
 
     state.startedAt = base + p.countInSeconds;
@@ -232,15 +267,21 @@ export function createRhythmView({
     state.timer = setTimeout(() => finish(), durationMs);
   }
 
-  /** Tap mit Audio-Zeit stempeln. */
-  function tap() {
+  /**
+   * Tap mit Audio-Zeit stempeln.
+   *
+   * `heldSec` ist die gemessene Haltedauer, wenn die Eingabe ein Loslassen
+   * kennt (Tastatur, Pad). Ohne Loslassen bleibt sie `null` — dann wird auch
+   * keine Länge behauptet (siehe `compareLengths`).
+   */
+  function tap({ heldSec = null } = {}) {
     if (state.phase !== 'playing') {
       if (state.phase === 'idle' || state.phase === 'done') start();
       return null;
     }
     const t = now() - state.startedAt;
     if (t < -0.3) return null; // noch im Count-in
-    const entry = { time: t, velocity: 0.8 };
+    const entry = { time: t, velocity: 0.8, duration: heldSec != null && heldSec > 0 ? heldSec : null };
     state.taps.push(entry);
     const pad = $('rhythmPad');
     if (pad) {
@@ -267,6 +308,12 @@ export function createRhythmView({
     const result = p.memory
       ? memoryResult(p)
       : evaluateRhythm(shifted, p, { toleranceSec: 0.12, windowSec: 0.25 });
+    /* Notenlängen — nur, wenn wirklich eine Haltedauer gemessen wurde. Ein
+     * reiner Anschlag hat keine Länge; dort bleibt das Feld leer. */
+    if (!p.memory) {
+      state.lengths = compareLengths(shifted, p, { pairs: result.hits });
+      result.lengths = state.lengths;
+    }
     state.result = result;
     renderResult(result);
     if (onResult) onResult(result);
@@ -324,6 +371,15 @@ export function createRhythmView({
     host.append(grid);
 
     host.append(el('p', null, `${timingVerdict(result.meanMs)} · ${result.consistency}`));
+    const lens = result.lengths;
+    if (lens && lens.measured) {
+      host.append(el('p', 'hint',
+        `Notenlängen: ${lens.verdict} (${lens.hits}/${lens.measured} im Toleranzbereich, `
+        + `⌀ ${Math.round(lens.meanAbsDiff * 1000)} ms Abweichung).`));
+    } else if (!result.memory) {
+      host.append(el('p', 'hint',
+        'Notenlängen nicht messbar — die Eingabe kennt kein Loslassen (Tastatur oder Tippen halten).'));
+    }
     if (result.late || result.early) {
       host.append(el('p', null,
         `${result.late}× zu spät, ${result.early}× zu früh. `
@@ -425,6 +481,9 @@ export function createRhythmView({
     buildPattern({ advance: false });
     listen();
   });
+  $('rhythmMetro')?.addEventListener('change', (e) => {
+    toast(e.target.checked ? 'Metronom an' : 'Metronom aus', 'ok');
+  });
   $('rhythmNewBtn')?.addEventListener('click', () => {
     buildPattern();
     toast('Neues Muster erzeugt', 'ok');
@@ -432,17 +491,41 @@ export function createRhythmView({
 
   const pad = $('rhythmPad');
   if (pad) {
+    /* Haltedauer messen: `pointerdown` setzt den Startpunkt, `pointerup` liefert
+     * die Länge. Das ist die einzige ehrliche Quelle für „wie lange wurde der
+     * Ton gehalten" — aus reinen Anschlägen lässt sie sich nicht ableiten. */
+    let downAt = null;
+    let keyAt = null;
     const handler = (ev) => {
       if (ev.pointerType === 'mouse' && ev.button !== 0) return;
       ev.preventDefault();
+      downAt = now();
       tap();
     };
     pad.addEventListener('pointerdown', handler);
+    pad.addEventListener('pointerup', () => {
+      if (downAt == null) return;
+      const held = now() - downAt;
+      downAt = null;
+      const lastTap = state.taps[state.taps.length - 1];
+      if (lastTap && lastTap.duration == null) lastTap.duration = held;
+    });
+    pad.addEventListener('pointercancel', () => { downAt = null; });
     pad.addEventListener('keydown', (ev) => {
       if (ev.code === 'Space' || ev.code === 'Enter') {
         ev.preventDefault();
+        if (ev.repeat) return;
+        keyAt = now();
         tap();
       }
+    });
+    pad.addEventListener('keyup', (ev) => {
+      if (ev.code !== 'Space' && ev.code !== 'Enter') return;
+      if (keyAt == null) return;
+      const held = now() - keyAt;
+      keyAt = null;
+      const lastTap = state.taps[state.taps.length - 1];
+      if (lastTap && lastTap.duration == null) lastTap.duration = held;
     });
   }
 

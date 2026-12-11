@@ -858,5 +858,135 @@ if (!JSDOM) {
     }
   });
 
+  test('Rhythm: Haltedauer wird gemessen und als Länge bewertet', async () => {
+    views.go('rhythm');
+    await wait(40);
+    $('rhythmExercise').value = 'eighths';
+    $('rhythmExercise').dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait(30);
+    advance(0);
+    click($('rhythmStartBtn'));
+    await wait(20);
+
+    const pad = $('rhythmPad');
+    const p = mod.rhythmView.pattern;
+    /* jsdom kennt kein PointerEvent. Ein Event mit `pointerType` genügt, weil
+     * der Handler nur `preventDefault`, `button` und `pointerType` liest. */
+    const pointer = (type) => {
+      const ev = new window.Event(type, { bubbles: true, cancelable: true });
+      ev.pointerType = 'touch';
+      ev.button = 0;
+      return ev;
+    };
+    /* Taps im Raster setzen, jeweils mit Loslassen nach 200 ms. */
+    for (const ev of p.events) {
+      advance(p.countInSeconds + ev.time);
+      pad.dispatchEvent(pointer('pointerdown'));
+      advance(p.countInSeconds + ev.time + 0.2);
+      pad.dispatchEvent(pointer('pointerup'));
+    }
+    await wait(30);
+    const r = mod.rhythmView.finish();
+    assert(r, 'kein Ergebnis');
+    assert(r.lengths, 'keine Längenmessung');
+    assert(r.lengths.measured > 0, 'Längen wurden nicht gemessen');
+    /* 200 ms gehalten gegen halbe Schläge (250 ms bei 120 BPM) — das ist nahe
+     * genug, um als getroffen zu gelten, aber nicht exakt. */
+    assert(r.lengths.meanAbsDiff != null, 'keine mittlere Abweichung');
+    assert(/Längen/.test($('rhythmResult').textContent), `Anzeige fehlt: ${$('rhythmResult').textContent.slice(0, 120)}`);
+    views.go('play');
+    await wait(20);
+  });
+
+  test('Loop: Metronom ist im UI schaltbar', async () => {
+    views.go('loop');
+    await wait(40);
+    const sw = $('loopMetronome');
+    assert(sw, 'Metronom-Schalter fehlt');
+    /* Im Modell vorhanden, im UI nicht erreichbar — genau das war der Fehler. */
+    sw.checked = false;
+    sw.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait(10);
+    eq(mod.loopView.state.station.metronome, false, 'Schalter wirkt nicht auf das Modell');
+    sw.checked = true;
+    sw.dispatchEvent(new window.Event('change', { bubbles: true }));
+    views.go('play');
+    await wait(20);
+  });
+
+  test('Game: Wiederholung ist im UI erreichbar', async () => {
+    views.go('game');
+    await wait(40);
+    $('gamePlayers').value = '3';
+    $('gamePlayers').dispatchEvent(new window.Event('change', { bubbles: true }));
+    $('gameDifficulty').value = '1';
+    $('gameRounds').value = '3';
+    $('gameAssists').checked = false;
+    await wait(20);
+    click($('gameStartBtn'));
+    await wait(60);
+
+    /* Der Knopf muss existieren, aber im ersten Zug gesperrt sein. */
+    const btn = $('gameRetryBtn');
+    assert(btn, 'Wiederholungs-Knopf fehlt');
+    eq(btn.disabled, true, 'Wiederholung darf nicht von Anfang an offen sein');
+    /* Die Logik ist über das View-Objekt prüfbar — der Modellzustand zählt. */
+    const g = mod.gameView.game;
+    assert(g, 'kein Spiel gestartet');
+    eq(g.roundPlan.extraTry, false, 'Runde 1 ohne Ausgleich');
+
+    /* Spiel beenden, damit die nächste Runde einen Ausgleich kennt. */
+    click($('gameStartBtn'));
+    await wait(30);
+    views.go('play');
+    await wait(20);
+  });
+
   console.error = origError;
+
+  test('Loop: Count-in ist hörbar, nicht nur Text', async () => {
+    views.go('loop');
+    await wait(40);
+    /* Ohne diesen Test war der Count-in nur eine Behauptung im Hinweistext:
+     * die Aufnahme wartete korrekt, aber es erklang kein Klick. */
+    const osc = mod.engine.ctx.created.oscillators.length;
+    advance(0);
+    click($('loopRecBtn'));
+    await wait(30);
+    const nach = mod.engine.ctx.created.oscillators.length;
+    assert(nach > osc, `keine Klicks geplant (vorher ${osc}, nachher ${nach})`);
+    click($('loopRecBtn'));
+    await wait(20);
+    views.go('play');
+    await wait(20);
+  });
+
+  test('Rhythm: Metronom-Schalter wirkt und Einzähler klingt immer', async () => {
+    views.go('rhythm');
+    await wait(40);
+    advance(0);
+    const metro = $('rhythmMetro');
+    assert(metro, 'Metronom-Schalter fehlt');
+
+    /* Metronom an: Klick für Einzähler **und** Muster. */
+    metro.checked = true;
+    let vor = mod.engine.ctx.created.oscillators.length;
+    click($('rhythmStartBtn') || $('rhythmPad'));
+    await wait(30);
+    const mit = mod.engine.ctx.created.oscillators.length - vor;
+    assert(mit > 0, 'Metronom an: keine Klicks');
+
+    /* Metronom aus: der Einzähler bleibt (ohne ihn ist der Einstieg nicht zu
+     * treffen), aber das Muster wird nicht mehr durchgeklickt. */
+    metro.checked = false;
+    vor = mod.engine.ctx.created.oscillators.length;
+    click($('rhythmStartBtn') || $('rhythmPad'));
+    await wait(30);
+    const ohne = mod.engine.ctx.created.oscillators.length - vor;
+    assert(ohne > 0, 'Einzähler fehlt bei ausgeschaltetem Metronom');
+    assert(ohne < mit, `Metronom aus (${ohne}) klickt nicht weniger als an (${mit})`);
+    metro.checked = true;
+    views.go('play');
+    await wait(20);
+  });
 }

@@ -7,8 +7,10 @@ import {
   createGame, currentPlayer, startRound, startTurn, beginAttempt, recordNote,
   finishAttempt, advanceTurn, standingsOf, finishGame, expectedForPlayer,
   reverseMelody, callResponseSplit, teamSection,
+  useRetry,
+  retryState,
 } from '../js/game.js';
-import { MODE_POINTS } from '../js/scoring.js';
+import { MODE_POINTS, scoreAttempt } from '../js/scoring.js';
 
 /* --------------------------------------------------------- Oktavzuordnung */
 
@@ -554,4 +556,159 @@ test('Team: Abschnitte bei mehr Spielern als Noten bleiben gültig', () => {
     assert(sec.from <= sec.to, `${p.name}: from > to`);
     assert(sec.notes.every((n) => Number.isFinite(n.midi)), `${p.name}: ungültige Note`);
   }
+});
+
+/* --------------------------------------------- Oktavlage (Nachtrag)
+ *
+ * Der Fehler: `expectedForPlayer` verschob nur in Oktaven. Sobald die Melodie
+ * breiter war als eine Oktave, lagen die oberen Töne außerhalb der
+ * Spieleroktave — bei vier Spielern bekam „C5–B5" eine Aufgabe bis D6, die
+ * niemand greifen konnte. Diese Tests halten die Zusage fest: **jede** Aufgabe
+ * liegt vollständig in der Oktave des Spielers.
+ */
+
+test('Octave Duel: Aufgabe liegt immer in der Oktave des Spielers', () => {
+  let checked = 0;
+  for (const players of [2, 3, 4, 5, 8]) {
+    for (const difficulty of [1, 2, 3, 4, 5]) {
+      for (const rootPc of [0, 1, 2, 5, 7, 9, 10, 11]) {
+        const g = createGame({ players, mode: 'melodyMemory', difficulty, rounds: 1, seed: 77, rootPc });
+        startRound(g);
+        for (const p of g.players) {
+          const exp = expectedForPlayer(g, p.id, { startTime: 0, slotSeconds: 0.25 });
+          assert(exp.length > 0, `${players} Spieler, Stufe ${difficulty}: keine Noten`);
+          const lo = Math.min(...exp.map((e) => e.midi));
+          const hi = Math.max(...exp.map((e) => e.midi));
+          assert(lo >= p.low && hi <= p.high,
+            `${p.octaveLabel}: ${lo}–${hi} liegt außerhalb (Grundton ${rootPc}, Stufe ${difficulty})`);
+          checked += 1;
+        }
+      }
+    }
+  }
+  assert(checked >= 500, `nur ${checked} Fälle geprüft`);
+});
+
+test('Octave Duel: Melodie umfasst höchstens eine Oktave', () => {
+  for (const difficulty of [1, 5]) {
+    for (let seed = 1; seed <= 25; seed++) {
+      const g = createGame({ players: 4, mode: 'melodyMemory', difficulty, rounds: 1, seed });
+      startRound(g);
+      const midis = g.melody.notes.map((n) => n.midi);
+      const span = Math.max(...midis) - Math.min(...midis);
+      assert(span <= 11, `Stufe ${difficulty}, Seed ${seed}: Spanne ${span} > 11`);
+    }
+  }
+});
+
+test('Octave Duel: Transposition erhält die Tonart (Oktaven, nicht Halbtöne)', () => {
+  const g = createGame({ players: 4, mode: 'melodyMemory', difficulty: 3, rounds: 1, seed: 9, rootPc: 2 });
+  startRound(g);
+  const p1 = g.players[0];
+  const exp = expectedForPlayer(g, p1.id, { startTime: 0, slotSeconds: 0.25 });
+  const melody = g.melody.notes;
+  /* Jede erwartete Note muss ein Vielfaches von 12 entfernt sein — ein
+   * Halbtonversatz hätte die Aufgabe unbemerkt in eine andere Tonart gelegt. */
+  for (let i = 0; i < Math.min(exp.length, melody.length); i++) {
+    const shift = exp[i].midi - melody[i].midi;
+    eq(((shift % 12) + 12) % 12, 0, `Note ${i}: Versatz ${shift} ist kein Vielfaches von 12`);
+  }
+});
+
+test('Speed Challenge: schnelleres Spiel bringt messbar mehr Punkte', () => {
+  const times = [0, 0.5, 1.0, 1.5];
+  const evaluation = {
+    counts: { correct: 4, late: 0, near: 0, wrong: 0, missing: 0 },
+    total: 4,
+    meanTimingError: 0.04,
+    expected: times.map((t) => ({ time: t })),
+  };
+  const normal = scoreAttempt({ mode: 'speed', evaluation, elapsedSec: 1.5 });
+  const fast = scoreAttempt({ mode: 'speed', evaluation, elapsedSec: 1.0 });
+  const slow = scoreAttempt({ mode: 'speed', evaluation, elapsedSec: 3.0 });
+  assert(fast.total > normal.total, `schnell ${fast.total} !> normal ${normal.total}`);
+  assert(normal.total > slow.total, `normal ${normal.total} !> langsam ${slow.total}`);
+  /* Der alte Faktor war für alle gleich — genau das war der Fehler. */
+  assert(normal.breakdown.speedFactor !== fast.breakdown.speedFactor, 'Tempofaktor ist konstant');
+});
+
+/* ------------------------------------------ Ausgleichswiederholung (Nachtrag)
+ *
+ * `roundPlan.extraTry` wurde berechnet, aber nie angeboten — der Auftrag nennt
+ * „optional eine zusätzliche Wiederholung", und die Zahl stand im Modell, ohne
+ * dass jemand sie erreichen konnte.
+ */
+
+/** Spielt eine Runde durch; `weak` markiert Indizes, die absichtlich patzen. */
+function playRound(g, weak = []) {
+  for (let i = 0; i < g.order.length; i++) {
+    const pid = g.order[g.turn];
+    startTurn(g);
+    beginAttempt(g);
+    const exp = expectedForPlayer(g, pid, { startTime: 0 });
+    const take = weak.includes(i) ? exp.slice(0, 1) : exp;
+    for (const e of take) recordNote(g, { midi: e.midi, time: e.time });
+    finishAttempt(g, { startTime: 0 });
+    advanceTurn(g);
+  }
+}
+
+test('Ausgleich: nur der Letztplatzierte bekommt eine Wiederholung', () => {
+  const g = createGame({ players: 4, mode: 'melodyMemory', difficulty: 2, rounds: 3, seed: 1 });
+  startRound(g);
+  playRound(g, [1, 3]);
+  startRound(g);
+  const lastId = g.roundPlan.handicapFor;
+  assert(lastId, 'kein Ausgleich vorgesehen');
+  assert(g.roundPlan.extraTry, 'extraTry nicht gesetzt');
+  /* Zum Letzten der Vorrunde springen. */
+  while (g.order[g.turn] !== lastId) {
+    const pid = g.order[g.turn];
+    startTurn(g);
+    beginAttempt(g);
+    for (const e of expectedForPlayer(g, pid, { startTime: 0 })) recordNote(g, { midi: e.midi, time: e.time });
+    finishAttempt(g, { startTime: 0 });
+    advanceTurn(g);
+  }
+  const st = retryState(g);
+  eq(st.allowed, true);
+  eq(st.limit, 1);
+  eq(st.used, 0);
+});
+
+test('Ausgleich: Wiederholung ist auf einmal begrenzt', () => {
+  const g = createGame({ players: 4, mode: 'melodyMemory', difficulty: 2, rounds: 3, seed: 1 });
+  startRound(g);
+  playRound(g, [1, 3]);
+  startRound(g);
+  const lastId = g.roundPlan.handicapFor;
+  while (g.order[g.turn] !== lastId) {
+    const pid = g.order[g.turn];
+    startTurn(g); beginAttempt(g);
+    for (const e of expectedForPlayer(g, pid, { startTime: 0 })) recordNote(g, { midi: e.midi, time: e.time });
+    finishAttempt(g, { startTime: 0 }); advanceTurn(g);
+  }
+  const first = useRetry(g);
+  eq(first.ok, true);
+  const second = useRetry(g);
+  eq(second.ok, false, 'zweite Wiederholung muss abgelehnt werden');
+  eq(second.used, 1);
+  eq(retryState(g).allowed, false);
+});
+
+test('Ausgleich: Wiederholung gibt es nicht in Runde 1', () => {
+  const g = createGame({ players: 4, mode: 'melodyMemory', difficulty: 2, rounds: 3, seed: 1 });
+  startRound(g);
+  eq(g.roundPlan.extraTry, false, 'Runde 1 hat noch keine Rangliste');
+  eq(retryState(g).allowed, false);
+});
+
+test('Ausgleich: ohne Rückstand keine Wiederholung', () => {
+  const g = createGame({ players: 4, mode: 'melodyMemory', difficulty: 2, rounds: 3, seed: 1 });
+  startRound(g);
+  /* Alle spielen gleich gut → kein Rückstand, kein Ausgleich. */
+  playRound(g, []);
+  startRound(g);
+  assert(g.roundPlan.handicap < 0.2, `Ausgleich ${g.roundPlan.handicap} zu hoch`);
+  eq(g.roundPlan.extraTry, false);
 });

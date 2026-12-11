@@ -115,10 +115,10 @@ Klang-Engine, keinen zweiten Scheduler.
 | Datei | Zeilen | Aufgabe |
 | --- | --- | --- |
 | `js/theory.js` | 245 | Skalen, Akkorde, Intervalle, Stufen, Namen |
-| `js/melody.js` | 398 | Generator, Sequenz-Alignment (`matchNotes`) |
-| `js/rhythm.js` | 346 | Muster, metrisches Gewicht, Bewertung |
+| `js/melody.js` | 410 | Generator (mit Ambitus-Grenze), Sequenz-Alignment |
+| `js/rhythm.js` | 473 | Muster, Polyrhythmik als Muster, Gewicht, Bewertung, Längen |
 | `js/scoring.js` | 202 | Punkte, Rangliste, Gleichstand, Ausgleich |
-| `js/game.js` | 495 | Sitzung, Reihenfolge, Modi, Runden |
+| `js/game.js` | 675 | Sitzung, Reihenfolge, Modi, Runden, Oktavlage, Wiederholung |
 | `js/learning.js` | 567 | Stufen, Aufgaben, Fortschritt, Analysen |
 | `js/loopstation.js` | 396 | Spuren, Takes, Quantize, Undo/Redo, Export |
 | `js/improvisation.js` | 328 | Folgen, Begleitung, Hinweise, Varianten |
@@ -156,27 +156,29 @@ Absturz.
 ### 3.1 Zahlen (gemessen, nicht geschätzt)
 
 ```
-node tests/run.mjs            465/465   (ohne jsdom-UI-Tests)
-node tests/run.mjs --ui       496/496   (mit UI-Tests)
+node tests/run.mjs            489/489   (ohne jsdom-UI-Tests)
+node tests/run.mjs --ui       521/521   (mit UI-Tests)
 node mastering/tests/run.mjs  223/223   (unverändert)
 ```
 
-Verteilung der 469:
+Verteilung (gezählt aus dem Lauf, nicht geschätzt):
 
 | Suite | Tests | Art |
 | --- | --- | --- |
 | theory | 16 | reine Logik |
 | melody | 30 | reine Logik |
-| rhythm | 29 | reine Logik |
+| rhythm | 34 | reine Logik (neu: Polyrhythmik, Längen) |
 | scoring | 26 | reine Logik |
-| game | 46 | reine Logik |
+| game | 58 | reine Logik (neu: Oktavlage, Speed, Wiederholung) |
 | learning | 46 | reine Logik |
-| loopstation | 30 | reine Logik |
+| loopstation | 34 | reine Logik (neu: Wiedergabe-Planung) |
 | improvisation | 30 | reine Logik |
 | solo-capture | 9 | reine Logik (Bus + MediaRecorder-Attrappe) |
-| areas | 45 | jsdom, alle sechs Bereiche |
-| ui (Bestand) | 31 | jsdom, PLAY |
-| übrige Bestands-Suiten | 155 | unverändert |
+| areas | 51 | jsdom, alle sechs Bereiche |
+| übrige Bestands-Suiten (PLAY, Audio, WAV, SF2 …) | 206 | unverändert |
+
+Die `areas`-Suiten laufen nur mit `--ui` (jsdom). Ohne jsdom: **490**, mit
+jsdom: **521**. Beide Zahlen zweimal hintereinander reproduziert.
 
 ### 3.2 Pflicht-Testbereiche aus §9 des Auftrags
 
@@ -189,13 +191,52 @@ Verteilung der 469:
 | Punktevergabe | `scoring`, `game` | ✅ |
 | Spielreihenfolge | `game` (Führender zuerst, Letzter zuletzt) | ✅ |
 | Ausgleichsmechanik | `game` (Bonus als eigener Posten) | ✅ |
-| Loop-Sync | `loopstation` (Fenster, kein Doppel-Trigger, Loop-Wiederholung) | ✅ |
+| Loop-Sync | `loopstation` (Planung: genau ein Anschlag pro Note und Durchlauf, auch bei unruhiger Uhr) | ✅ |
+| Notenlängen | `rhythm` (Soll vs. gehalten), `areas` (Haltedauer über pointerup) | ✅ |
+| Polyrhythmik | `rhythm` (3:2 und 3:4 als spielbares Muster, Gegenstimme als Klick) | ✅ |
 | Overdub & Undo | `loopstation`, `areas` (über die Knöpfe) | ✅ |
 | Audio-Export | `solo-capture` (WAV aus der Engine), `wav`-Suiten, `recorder` | ⚠️ siehe 4.1 |
 | Team Challenge | `game` (Abschnitte, Teamsumme), `areas` (Anzeige) | ✅ |
 | Call and Response | `game` (nur die Antwort wird abgefragt), `areas` | ✅ |
 
 ---
+
+## 3a. Abnahme: sieben Fehler, die Tests nicht gefunden hatten
+
+Die erste Fassung war grün — 496 Tests, alle bestanden. Grün hieß aber nur:
+*die Tests, die ich geschrieben hatte, prüften das, was ich geprüft hatte.*
+Bei der Abnahme gegen den Auftragstext fielen sieben Stellen auf, an denen die
+Implementierung etwas anderes tat als die Beschreibung. Alle sieben sind
+behoben und haben jetzt einen Test, der bei Rückbau fehlschlägt.
+
+| # | Was nicht stimmte | Wie es auffiel | Behebung |
+| --- | --- | --- | --- |
+| 1 | **Loop-Wiedergabe schlug jede Note bis zu viermal an.** Der Fenster-Cache plante den Inhalt des letzten Fensters komplett neu; die Fenster überlappen aber um 150 ms. | Simulation der Planungsschleife mit vorgestellter Uhr: 27 Anschläge statt 8 bei vier Vierteln in zwei Durchläufen. | Cursor pro Loop-Durchlauf statt Fenster-Cache (`state.plannedUntil`). |
+| 2 | **Die Eins des Loops fehlte ab dem zweiten Durchlauf.** Der Cursor startete bei −1 und übersprang damit die Note auf Position 0. | Derselbe Test mit 37-ms-Takt: 10 statt 12 Anschläge. | Cursor startet bei 0. |
+| 3 | **Im Octave Duel lagen Aufgaben außerhalb der Spieleroktave.** Bei vier Spielern bekam „C5–B5" Töne bis D6 — unerreichbar. | Melodien der Stufe 5 haben bis zu 14 Halbtöne Spanne; die Transposition verschob nur in Oktaven. | `maxSpan` in der Generierung, `fitIntoRange` in der Transposition. 2640 Zuordnungen geprüft, alle korrekt. |
+| 4 | **„3 gegen 2" war kein Polyrhythmus**, sondern Triolen mit Etikett; der Klick lag auf dem Grundpuls. | Vergleich der erzeugten Schlagzeiten mit `polyrhythm(3,2)`: sie stimmten nicht überein. | Neue Funktion `polyrhythmPattern`, Klick läuft in der Gegenstimme. |
+| 5 | **Der Count-in war stumm.** Die Aufnahme wartete korrekt auf die Taktgrenze, aber es erklang kein Klick. | Suche nach `engine.click` in `view-loop.js`: null Treffer. | Klicks werden auf die Audio-Uhr geplant; Metronom läuft während der Aufnahme. |
+| 6 | **Zwei Schalter ohne Wirkung:** `rhythmMetro` hatte keinen Listener, `station.metronome` war im UI nicht erreichbar. | `grep rhythmMetro js/` → null Treffer. | Beide verdrahtet, `loopMetronome` neu im UI. |
+| 7 | **„Punkte für Tempo" im Speed-Modus war ein fester Faktor.** Er hing am Tempo der Aufgabe, nicht am Spiel — alle Spieler bekamen denselben Bonus. | `scoring.js`: `speedBoost = bpm / 100`, unabhängig von der Eingabe. | Gemessene Spielzeit (`elapsedSec`) gegen Soll-Dauer; 1,5× schneller = 1,24× Punkte. |
+
+Dazu zwei Dinge, die vorher nur im Modell existierten:
+
+- **Notenlängen** („soweit messbar") wurden nicht gemessen — nur der Anschlag.
+  Jetzt wird die Haltedauer über `pointerup`/`keyup` erfasst und gegen die
+  Soll-Länge geprüft. Ohne Loslassen bleibt das Feld leer statt eine Zahl zu
+  erfinden.
+- **Die Ausgleichswiederholung** (`roundPlan.extraTry`) wurde berechnet, aber
+  nie angeboten. Jetzt gibt es einen „Nochmal"-Knopf, der genau einmal und nur
+  dem Letztplatzierten offensteht — und der die Punkte nicht halbiert (der
+  bessere Versuch bleibt).
+
+### 3a.1 Warum die alten Tests das nicht gefunden haben
+
+Weil sie die falsche Frage stellten. „Wird ein Take gespeichert?" war grün, ob
+die Wiedergabe ihn einmal oder viermal spielt, prüfte niemand. „Wird eine Note
+erzeugt?" war grün, ob sie erreichbar ist, nicht. Die Lehre steht in den neuen
+Tests: nicht die Existenz prüfen, sondern die **Zusage** — genau eine Planung,
+Note innerhalb der Oktave, Klick hörbar, schneller gleich mehr Punkte.
 
 ## 4. Bekannte Einschränkungen — ehrlich
 
@@ -245,8 +286,15 @@ Verteilung der 469:
   (`js/solo-capture.js`) erzeugt ein WAV zum Herunterladen; ein direkter
   Übernahmeweg „Solo → Loop-Take" ist nicht gebaut. Für den Loop müsste das
   Solo als Noten vorliegen, nicht als Audio — das wäre ein eigener Schritt.
-- **Rhythmus-Notenlängen** werden nur dort gemessen, wo eine Taste gedrückt
-  gehalten wird (Rhythm Trainer); im Octave Duel zählt die Anschlagzeit.
+- **Notenlängen** werden im Rhythm Trainer gemessen (Taste/Pad halten), nicht
+  im Octave Duel: dort ist die Aufgabe „richtige Note zur richtigen Zeit", eine
+  Längenvorgabe gibt es nicht.
+- **Polyrhythmik** gibt es als feste Raster (3:2, 3:4). Frei wählbare
+  Kombinationen bräuchten eine Notation, um die Aufgabe überhaupt zu stellen.
+- **Kein Browser-Test in dieser Umgebung.** Es gibt kein Chromium-/Firefox-
+  Binary, und der Sandbox erlaubt keinen Download. Alle UI-Aussagen stammen aus
+  jsdom. Layout, Touch-Gesten, echtes `AudioContext`-Verhalten und hörbare
+  Latenz sind **nicht** geprüft.
 
 ---
 
@@ -313,7 +361,8 @@ sw.js          (App-Shell-Cache, Offline-Betrieb)
 js/main.js     (+ Importe, BEREICHE-Verdrahtung, routeNoteOn/Off,
                  Zifferntasten 1–6, exportMix, SW-Registrierung, 3 Oktaven)
 js/ui.js       (+ setScale / setMarks / clearMarks / flash)
-index.html     (+ 6 Reiter, 7 area-view-Blöcke, ~40 neue IDs)
+index.html     (+ 6 Reiter, 7 area-view-Blöcke, ~45 neue IDs, u. a.
+                 gameRetryBtn, loopMetronome, solo-/Lernstand-Knöpfe)
 css/style.css  (+ ~600 Zeilen für die Bereiche)
 tests/ui.test.mjs (Tastaturumfang 2 → 3 Oktaven)
 ```

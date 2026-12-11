@@ -363,3 +363,84 @@ test('Loop: Zusammenfassung für die Anzeige', () => {
   eq(s[0].audible, true);
   eq(stationNotes(st), 1);
 });
+
+/* ------------------------------------------------- Wiedergabe-Planung (pump)
+ *
+ * Der Fehler, den diese Tests festhalten: `pump()` plante den Inhalt des
+ * **letzten Fensters** komplett neu. Weil sich die Fenster überlappen (160 ms
+ * Vorlauf, 40 ms Schritt), wurde jede Note bis zu viermal angeschlagen. Die
+ * Simulation hier bildet die Fensterlogik exakt nach — ohne Browser, aber mit
+ * der echten `eventsInWindow`-Funktion und einer vorgestellten Uhr.
+ */
+
+/** Bildet die Planungsschleife aus `view-loop.js` nach (gleiche Konstanten). */
+function simulatePlanning(station, { stepSec = 0.04, ahead = 0.16, runs = 2 } = {}) {
+  const loopSec = loopSeconds(station);
+  const scheduled = [];
+  let plannedLoopId = null;
+  let plannedUntil = 0;
+  for (let t = 0; t <= runs * loopSec - 1e-9; t += stepSec) {
+    const loopIndex = Math.floor(t / loopSec);
+    const inLoop = t - loopIndex * loopSec;
+    const to = Math.min(loopSec, inLoop + ahead);
+    const loopId = String(loopIndex);
+    if (plannedLoopId !== loopId) {
+      plannedLoopId = loopId;
+      plannedUntil = 0;
+    }
+    const from2 = plannedUntil;
+    if (to <= from2) continue;
+    plannedUntil = to;
+    for (const ev of eventsInWindow(station, from2, to)) {
+      scheduled.push({ note: ev.note, when: +(loopIndex * loopSec + ev.time).toFixed(3) });
+    }
+  }
+  return scheduled;
+}
+
+function stationWithBeats() {
+  const st = createLoopStation({ roleIds: ['drums'] });
+  st.bpm = 120;
+  st.bars = 1;
+  const trackId = st.tracks[0].id;
+  const rec = createRecorder({ station: st, trackId, startTick: 0 });
+  const total = loopTicks(1);
+  for (let beat = 0; beat < 4; beat++) {
+    /* PPQ 480: ein Viertel = 480 Ticks. Die Note hält ein Achtel (240). */
+    recorderNoteOn(rec, { tick: beat * PPQ, note: 60 + beat, velocity: 0.8, total });
+    recorderNoteOff(rec, { tick: beat * PPQ + PPQ / 2, note: 60 + beat, total });
+  }
+  applyTake(st, trackId, finalizeTake(rec, { quantize: 0 }), { overdub: false });
+  return st;
+}
+
+test('Loop-Wiedergabe: jede Note wird pro Durchlauf genau einmal geplant', () => {
+  const st = stationWithBeats();
+  const scheduled = simulatePlanning(st, { runs: 2 });
+  /* 4 Noten × 2 Durchläufe = 8. Vorher waren es 27 — hörbar als Stottern. */
+  eq(scheduled.length, 8);
+  const counts = {};
+  for (const s of scheduled) counts[s.note] = (counts[s.note] || 0) + 1;
+  for (const note of [60, 61, 62, 63]) eq(counts[note], 2, `Note ${note}`);
+});
+
+test('Loop-Wiedergabe: Noten liegen im Raster, nicht verschoben', () => {
+  const st = stationWithBeats();
+  const scheduled = simulatePlanning(st, { runs: 1 });
+  /* 120 BPM, 4/4: Viertel bei 0, 0.5, 1.0, 1.5 s. */
+  eq(scheduled.map((s) => s.when), [0, 0.5, 1, 1.5]);
+});
+
+test('Loop-Wiedergabe: auch bei unruhiger Uhr keine Doppelanschläge', () => {
+  const st = stationWithBeats();
+  /* Schrittweite 37 ms statt 40 ms — die Fenster überlappen anders, das darf
+   * das Ergebnis nicht ändern. */
+  const scheduled = simulatePlanning(st, { runs: 3, stepSec: 0.037 });
+  eq(scheduled.length, 12, '4 Noten × 3 Durchläufe');
+});
+
+test('Loop-Wiedergabe: stumme Spur wird nicht geplant', () => {
+  const st = stationWithBeats();
+  st.tracks[0].muted = true;
+  eq(simulatePlanning(st, { runs: 1 }).length, 0);
+});

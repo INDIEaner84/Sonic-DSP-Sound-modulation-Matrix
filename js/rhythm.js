@@ -312,6 +312,133 @@ export function polyrhythm(against, over, bpm, { bars = 1, beatsPerBar = 4 } = {
 }
 
 /**
+ * Vergleicht **Notenlängen**: gespielte Halte- vs. erwartete Dauer.
+ *
+ * Nur aussagekräftig, wenn die Eingabe ein Loslassen kennt (Tastatur, Pad mit
+ * pointerup). Ein reiner Anschlag hat keine Länge — dann bleibt das Feld leer
+ * statt eine Zahl zu erfinden.
+ *
+ * `played`: [{ time, duration }] in Sekunden, Zuordnung über die Zeit.
+ */
+export function compareLengths(played, rhythm, { pairs = null, toleranceSec = null } = {}) {
+  const expected = expectedLengths(rhythm);
+  const matched = pairs || [];
+  /* `pairs` kommt aus `evaluateRhythm` (Treffer mit erwarteter Note). Ohne
+   * Paare wird über die Zeit zugeordnet — gleiche Regel wie dort. */
+  const rows = [];
+  if (matched.length) {
+    for (const h of matched) {
+      if (h.verdict === 'missed' || h.played == null) continue;
+      const want = expected.find((e) => e.step === h.expected.step);
+      if (!want || h.played.duration == null) continue;
+      rows.push({
+        step: h.expected.step,
+        expected: want.length,
+        got: h.played.duration,
+        diff: h.played.duration - want.length,
+      });
+    }
+  }
+  if (!rows.length) return { rows, measured: 0, meanAbsDiff: null, verdict: 'keine Längenmessung' };
+  const abs = rows.map((r) => Math.abs(r.diff));
+  const meanAbsDiff = abs.reduce((a, b) => a + b, 0) / abs.length;
+  const tol = toleranceSec != null ? toleranceSec : Math.max(0.06, rhythm.stepSec * 0.75);
+  const hits = rows.filter((r) => Math.abs(r.diff) <= tol).length;
+  const verdict = hits / rows.length >= 0.8
+    ? 'Längen gut getroffen'
+    : hits / rows.length >= 0.5 ? 'Längen ungefähr' : 'Längen deutlich daneben';
+  return {
+    rows,
+    measured: rows.length,
+    meanAbsDiff,
+    tolerance: tol,
+    hits,
+    hitRate: hits / rows.length,
+    verdict,
+  };
+}
+
+/**
+ * Polyrhythmik als **spielbares** Muster.
+ *
+ * `polyrhythm()` oben liefert nur die Schlagzeiten beider Stimmen — damit kann
+ * man etwas vorführen, aber nicht üben. Diese Funktion baut daraus ein Muster im
+ * Raster der *gespielten* Stimme (der oberen Zahl), sodass die vorhandene
+ * Auswertung es messen kann. `clickTimes` sind die Schläge der *anderen*
+ * Stimme und dienen als Klick.
+ *
+ * Beispiel 3:2 in 4/4 bei 120 BPM: 3 Schläge pro Grundschlag, der Klick kommt
+ * auf 1 und 2.5 — genau das ist die Aufgabe.
+ */
+export function polyrhythmPattern({
+  against = 3,
+  over = 2,
+  bpm = 100,
+  bars = 2,
+  beatsPerBar = 4,
+  countInBars = 1,
+} = {}) {
+  const a = Math.max(2, Math.round(against));   // gespielt
+  const b = Math.max(2, Math.round(over));      // Klick
+  const beatSec = 60 / Math.max(1, bpm);
+  const barSec = beatsPerBar * beatSec;
+  /* Raster: kleinstes gemeinsames Vielfaches beider Zählzeiten. Für 3:2 sind
+   * das 6 Schritte pro Grundschlag, für 3:4 zwölf — fein genug, dass beide
+   * Stimmen exakt auf einem Rasterpunkt liegen. */
+  const stepsPerBeat = a * b;
+  const stepSec = beatSec / stepsPerBeat;
+  const stepsPerBar = stepsPerBeat * beatsPerBar;
+  const countInSteps = countInBars * stepsPerBar;
+  const gridStart = countInSteps * stepSec;
+
+  /* Gespielte Stimme: `a` Schläge gleichmäßig über einen Takt. */
+  const events = [];
+  for (let bar = 0; bar < bars; bar++) {
+    for (let i = 0; i < a; i++) {
+      const step = bar * stepsPerBar + Math.round((i * stepsPerBar) / a);
+      events.push({
+        step,
+        accent: i === 0 ? 1 : 0.6,
+        bar,
+        beat: Math.floor(step / stepsPerBeat),
+        time: gridStart + step * stepSec,
+      });
+    }
+  }
+
+  /* Klick: `b` Schläge über denselben Takt — das ist die Gegenstimme. */
+  const clicks = [];
+  for (let bar = 0; bar < bars; bar++) {
+    for (let i = 0; i < b; i++) {
+      clicks.push({
+        time: gridStart + bar * barSec + (i * barSec) / b,
+        accent: i === 0,
+      });
+    }
+  }
+
+  return {
+    poly: [a, b],
+    timeSignature: `${beatsPerBar}/4`,
+    beats: beatsPerBar,
+    subdivision: 0,
+    stepsPerBeat,
+    stepsPerBar,
+    bars,
+    totalSteps: bars * stepsPerBar,
+    bpm,
+    stepSec,
+    beatSec,
+    startTime: gridStart,
+    countInSteps,
+    events,
+    clicks,
+    countInSeconds: gridStart,
+    durationSeconds: bars * stepsPerBar * stepSec,
+  };
+}
+
+/**
  * Rhythmus-Memory: Das Muster wird vorgespielt, der Nutzer wiederholt es aus
  * dem Gedächtnis. Bewertet wird nur die **Reihenfolge der Schläge** (Position
  * im Raster), nicht das Timing — sonst wäre es eine doppelte Timing-Aufgabe.

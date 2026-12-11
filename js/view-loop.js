@@ -62,6 +62,10 @@ export function createLoopView({
   const state = {
     engineTrack: () => null,
     lastWindow: null,
+    /* Für die Wiedergabe: bis wohin im aktuellen Loop-Durchlauf schon
+     * geplant wurde (siehe `pump`). */
+    plannedLoopId: null,
+    plannedUntil: -1,
     station: createLoopStation(),
     recording: null,
     playing: false,
@@ -99,16 +103,44 @@ export function createLoopView({
     const elapsed = now() - state.playStart;
     const loopIndex = Math.floor(elapsed / l);
     const inLoop = elapsed - loopIndex * l;
-    /* 150 ms Vorlauf; am Loop-Anfang wird das Fenster über die Grenze gelegt. */
+    /* 160 ms Vorlauf — so viel, wie ein 40-ms-Ticker braucht, damit eine Note
+     * nie zu spät eingeplant wird. Ein Rückfenster gibt es nicht mehr: es war
+     * früher für den Fenster-Cache gedacht, und mit dem Cursor hätte es am
+     * Loop-Anfang die Note auf Position 0 verschluckt. */
     const ahead = 0.16;
-    const from = Math.max(0, inLoop - 0.02);
     const to = Math.min(l, inLoop + ahead);
-    const key = `${loopIndex}:${from.toFixed(2)}`;
+    /* Kein Fenster-Cache mehr: der frühere Schlüssel `${loopIndex}:${from.toFixed(2)}`
+     * verschluckte Zwischenschritte (mehrere 40-ms-Ticks fallen auf dieselbe
+     * Hundertstel), und dann wurde eine Note gar nicht geplant. Der Cursor
+     * unten genügt: er sorgt dafür, dass jeder Zeitbereich genau einmal
+     * drankommt — nicht öfter und nicht seltener. */
 
-    if (state.lastWindow === key) return;
-    state.lastWindow = key;
+    /* Was schon geplant wurde, darf nicht noch einmal geplant werden.
+     *
+     * Vorher merkte sich die Funktion nur das **letzte Fenster** und plante
+     * dessen Inhalt komplett. Weil sich aufeinanderfolgende Fenster um 40 ms
+     * überlappen (Vorlauf 160 ms, Schritt 40 ms), wurde jede Note bis zu
+     * viermal angeschlagen — hörbar als Stottern und als „die Spur läuft
+     * schneller als der Klick". Jetzt merkt sich die Wiedergabe pro
+     * Loop-Durchlauf, bis zu welcher Position sie bereits geplant hat, und
+     * plant nur den neuen Teil. */
+    const loopId = String(loopIndex);
+    if (state.plannedLoopId !== loopId) {
+      state.plannedLoopId = loopId;
+      /* Bei 0 beginnen, nicht bei -1: sonst läge das erste Fenster eines
+       * Durchlaufs schon hinter der Note auf Position 0, und die Eins des
+       * Loops würde bei jedem weiteren Durchlauf fehlen. */
+      state.plannedUntil = 0;
+    }
+    const from2 = state.plannedUntil;
+    if (to <= from2) {
+      /* Kein neuer Bereich in diesem Fenster — nur die Anzeige läuft weiter. */
+      drawPosition(inLoop, l);
+      return;
+    }
+    state.plannedUntil = to;
 
-    const events = eventsInWindow(state.station, from, to);
+    const events = eventsInWindow(state.station, from2, to);
     for (const ev of events) {
       const when = state.playStart + loopIndex * l + ev.time;
       const trackId = state.engineTrack(ev.trackId);
@@ -121,7 +153,11 @@ export function createLoopView({
       }
     }
 
-    /* Bar-Anzeige */
+    drawPosition(inLoop, l);
+  }
+
+  /** Positionsanzeige (Takt.Schlag und Fortschrittsbalken). */
+  function drawPosition(inLoop, l) {
     const beats = (inLoop / l) * state.station.bars * BEATS_PER_BAR;
     const bar = Math.floor(beats / BEATS_PER_BAR) + 1;
     const beat = Math.floor(beats % BEATS_PER_BAR) + 1;
@@ -158,6 +194,27 @@ export function createLoopView({
   }
 
   /**
+   * Klicks von `from` bis `until` im Abstand einer Zählzeit planen.
+   * Der erste Schlag jedes Takts wird betont (höherer Klick).
+   */
+  function scheduleClicks(from, until) {
+    if (!engine || !engine.ctx) return 0;
+    const beatSec = 60 / state.station.bpm;
+    const barSec = beatSec * BEATS_PER_BAR;
+    let n = 0;
+    /* Auf die nächste Zählzeit einrasten, damit der Einzähler im Raster liegt. */
+    const gridStart = state.playing
+      ? state.playStart + Math.ceil((from - state.playStart) / beatSec) * beatSec
+      : from;
+    for (let t = gridStart; t < until - 1e-6; t += beatSec) {
+      const inBar = ((t - (state.playStart || t)) % barSec + barSec) % barSec;
+      engine.click(t, inBar < 1e-6);
+      n += 1;
+    }
+    return n;
+  }
+
+  /**
    * Aufnahme starten.
    *
    * `immediate: true` überspringt Count-in und Taktgrenze. Das ist **kein**
@@ -186,6 +243,15 @@ export function createLoopView({
     }
     state.countInUntil = recStart;
 
+    /* Hörbarer Einzähler und Metronom.
+     *
+     * Vorher war der Count-in nur ein Text: Die Aufnahme wartete korrekt auf
+     * die Taktgrenze, aber es erklang kein Klick. Wer ohne Klick einsteigen
+     * soll, trifft die Eins nicht — der Count-in war damit wirkungslos.
+     * Jetzt werden die Klicks auf die Audio-Uhr geplant (nicht per Timer), und
+     * das Metronom läuft während der Aufnahme weiter. */
+    scheduleClicks(now() + 0.02, recStart);
+
     const tag = $('loopTag');
     if (tag) tag.textContent = countIn > 0 ? 'COUNT-IN' : 'WARTET';
     const hint = $('loopHint');
@@ -201,11 +267,17 @@ export function createLoopView({
     if (!state.pendingRec) return;
     if (!force && now() < state.pendingRec.at) return;
 
+    const recAt = state.pendingRec.at;
     const total = loopTicks(state.station.bars);
     const secPerTick = loopSec() / total;
     /* Start-Tick: Position im Loop zum Aufnahmebeginn. */
-    const inLoop = ((state.pendingRec.at - state.playStart) % loopSec() + loopSec()) % loopSec();
+    const inLoop = ((recAt - state.playStart) % loopSec() + loopSec()) % loopSec();
     const startTick = Math.round(inLoop / secPerTick) % total;
+
+    /* Metronom weiterführen: ab Aufnahmebeginn bis zum Ende des Loops. */
+    if (state.station.metronome) {
+      scheduleClicks(recAt, state.playStart + loopSec());
+    }
 
     state.recording = createRecorder({
       station: state.station,
@@ -273,6 +345,8 @@ export function createLoopView({
     state.playing = true;
     state.playStart = now() + 0.06;
     state.lastWindow = null;
+    state.plannedLoopId = null;
+    state.plannedUntil = -1;
     startTicker();
     const label = $('loopPlayLabel');
     if (label) label.textContent = 'Stop';
@@ -462,6 +536,15 @@ export function createLoopView({
   });
   $('loopOverdub')?.addEventListener('change', (e) => {
     state.station.overdub = e.target.checked;
+  });
+  $('loopMetronome')?.addEventListener('change', (e) => {
+    /* Der Schalter stand bisher nirgends: `station.metronome` war zwar im
+     * Modell vorhanden, aber im UI nicht erreichbar. Ein Metronom, das man
+     * nicht ausschalten kann, ist beim Einspielen mit Kopfhörern störend. */
+    state.station.metronome = e.target.checked;
+    if (e.target.checked && state.playing) {
+      scheduleClicks(now(), state.playStart + loopSec());
+    }
   });
 
   $('loopPlayBtn')?.addEventListener('click', () => {

@@ -168,6 +168,8 @@ export function createGame({
     roundPlan: null,
     melody: null,
     attempts: [],
+    /** Wie oft jeder Spieler seinen Zug wiederholt hat (Ausgleich). */
+    retries: {},
     log: [],
     startedAt: null,
   };
@@ -245,6 +247,12 @@ export function startRound(game, { seed } = {}) {
     rootPc: game.rootPc,
     rootMidi: (centralOctave + 1) * 12 + game.rootPc,
     slots,
+    /* Jeder Spieler spielt in **einer** Oktave (C–B), also darf die Aufgabe
+     * höchstens 11 Halbtöne umfassen. Ohne diese Grenze erzeugte Stufe 5
+     * Melodien mit 12–14 Halbtönen Spanne, die niemand in einer Oktave greifen
+     * kann. Die genaue Lage innerhalb der Oktave wählt danach
+     * `fitIntoRange` — dort wird in Oktaven verschoben, bis es passt. */
+    maxSpan: 11,
   });
 
   const playable = mode.reverse ? reverseMelody(melody) : melody;
@@ -306,6 +314,40 @@ export function callResponseSplit(melody) {
 }
 
 /**
+ * Verschiebt eine Melodie so, dass sie vollständig in den Bereich [low, high]
+ * passt. Rückgabe ist der **zusätzliche** Halbtonversatz (0, wenn sie schon
+ * passt). Bei Melodien, die breiter sind als der Bereich, hat „passt" keine
+ * Lösung — dann wird so verschoben, dass die *untere* Grenze hält, damit die
+ * tiefsten Töne erreichbar bleiben.
+ */
+function fitIntoRange(notes, shift, low, high) {
+  if (!notes.length || low == null || high == null) return 0;
+  const minMidi = Math.min(...notes.map((n) => n.midi));
+  const maxMidi = Math.max(...notes.map((n) => n.midi));
+  const span = maxMidi - minMidi;
+  /* Passt schon? */
+  if (minMidi + shift >= low && maxMidi + shift <= high) return shift;
+  /* Sonst in Oktaven schieben. Ein **Halbton**versatz wäre keine Lösung: er
+   * würde die Melodie in eine andere Tonart schieben und die Aufgabe unbemerkt
+   * verändern. In Oktaven bleibt die Tonart erhalten.
+   *
+   * Gesucht ist die Oktavlage, die am nächsten an der gewünschten liegt und
+   * vollständig passt — deshalb werden die Kandidaten nach Abstand sortiert
+   * durchprobiert (0, −1, +1, −2, +2 … in Oktaven). Ein einfaches „immer in
+   * eine Richtung schieben" pendelt zwischen zwei nicht passenden Lagen. */
+  const order = [0];
+  for (let k = 1; k <= 8; k++) order.push(-k, k);
+  for (const k of order) {
+    const s = shift + k * 12;
+    if (minMidi + s >= low && maxMidi + s <= high) return s;
+  }
+  /* Keine Oktavlage passt (Melodie breiter als der Bereich): dann die Lage, in
+   * der der **Anfang** erreichbar bleibt — der Rest wird als unerreichbar
+   * gemeldet, statt still zu verschwinden. */
+  return low - minMidi;
+}
+
+/**
  * Erwartete Noten für einen Spieler — transponiert in dessen Oktave.
  * Rückgabe: [{ midi, time }] mit `time` in Sekunden ab Start der Aufgabe.
  *
@@ -317,10 +359,17 @@ export function expectedForPlayer(game, playerId, { startTime = 0, slotSeconds =
   if (!player || !game.melody) return [];
   const slotSec = slotSeconds != null ? slotSeconds : 60 / (game.roundPlan?.bpm || game.bpm) / 2;
 
-  /* Ziel-Oktave: Grundton der Melodie in die Oktave des Spielers legen. */
-  const melodyRoot = game.melody.notes.length ? game.melody.notes[0].midi : 60;
-  const targetLow = player.low + (game.rootPc % 12);
-  const shiftOctaves = Math.round((targetLow - (melodyRoot - (melodyRoot % 12) + (game.rootPc % 12))) / 12);
+  /* Ziel-Lage: die Melodie in die Oktave des Spielers legen.
+   *
+   * Vorher wurde nur in **Oktaven** verschoben. Das genügte, solange die
+   * Melodie in eine Oktave passte; sobald die Spanne größer war, lagen die
+   * oberen Töne außerhalb der Spieleroktave (bei 4 Spielern bekam C5–B5 eine
+   * Aufgabe bis D6 — unerreichbar). Jetzt wird zusätzlich der Halbtonversatz
+   * gesucht, der die Melodie **vollständig** in die Oktave legt. */
+  const melodyNotes = game.melody && game.melody.notes ? game.melody.notes : [];
+  const melodyRoot = melodyNotes.length ? melodyNotes[0].midi : 60;
+  const octaveShift = Math.round((player.low - melodyRoot) / 12) * 12;
+  const shift = fitIntoRange(melodyNotes, octaveShift, player.low, player.high);
 
   const mode = GAME_MODES[game.mode] || GAME_MODES.melodyMemory;
   let notes = game.melody.notes;
@@ -343,7 +392,7 @@ export function expectedForPlayer(game, playerId, { startTime = 0, slotSeconds =
   }
 
   return notes.map((n) => ({
-    midi: n.midi + shiftOctaves * 12,
+    midi: n.midi + shift,
     time: startTime + n.slot * slotSec - timeOffset,
     dur: n.dur * slotSec,
     slot: n.slot,
@@ -394,6 +443,47 @@ export function beginAttempt(game) {
   game.attempts.push(attempt);
   game.phase = 'playing';
   return attempt;
+}
+
+/**
+ * Darf der aktuelle Spieler seinen Versuch wiederholen?
+ *
+ * Der Letztplatzierte bekommt im Auftrag „optional eine zusätzliche
+ * Wiederholung oder eine reduzierte Schwierigkeit". Die Punkte können nicht
+ * gleichzeitig reduziert **und** belohnt werden, deshalb: Ausgleich als Bonus
+ * (siehe `handicapFor`) **und** genau eine Wiederholung, wenn der Rückstand
+ * groß genug ist (`extraTry`). Die Wiederholung ist begrenzt, sonst wäre sie
+ * ein Freifahrtschein.
+ *
+ * Rückgabe: { allowed, reason, used, limit }
+ */
+export function retryState(game) {
+  /* `currentPlayer` liefert nur während des Spielens jemanden. Eine
+   * Wiederholung wird aber **nach** der Auswertung angeboten (Phase `judge`) —
+   * deshalb hier der Spieler aus der Reihenfolge, nicht aus der Phase. */
+  const player = game && game.order ? (game.players.find((p) => p.id === game.order[game.turn]) || null) : null;
+  if (!player || !game.roundPlan) return { allowed: false, reason: 'kein Zug', used: 0, limit: 0 };
+  const limit = game.roundPlan.extraTry && game.roundPlan.handicapFor === player.id ? 1 : 0;
+  const used = game.retries ? (game.retries[player.id] || 0) : 0;
+  return {
+    allowed: limit > used,
+    reason: limit > 0 ? 'Ausgleich für den letzten Platz' : 'keine Wiederholung vorgesehen',
+    used,
+    limit,
+  };
+}
+
+/** Wiederholung zählen. Die Punkte des ersten Versuchs bleiben stehen. */
+export function useRetry(game) {
+  const st = retryState(game);
+  if (!st.allowed) return { ok: false, reason: st.reason, ...st };
+  const player = game.players.find((p) => p.id === game.order[game.turn]) || null;
+  if (!game.retries) game.retries = {};
+  game.retries[player.id] = (game.retries[player.id] || 0) + 1;
+  /* Der neue Versuch wird **additiv** gewertet: der bessere der beiden bleibt,
+   * der schlechtere verfällt nicht — sonst wäre die Wiederholung ein Risiko. */
+  game.phase = 'listen';
+  return { ok: true, ...retryState(game) };
 }
 
 /** Eine gespielte Note im laufenden Versuch festhalten. */
@@ -451,6 +541,10 @@ export function finishAttempt(game, { startTime = null, assignedStart = null } =
     ? game.roundPlan.handicap
     : 0;
 
+  /* Gemessene Spielzeit: von der ersten bis zur letzten gespielten Note.
+   * Das ist die ehrliche Grundlage für den Tempobonus im Speed-Modus. */
+  const lastPlayed = played.length ? played[played.length - 1].time : null;
+
   const result = scoreAttempt({
     mode: game.mode,
     evaluation,
@@ -459,6 +553,7 @@ export function finishAttempt(game, { startTime = null, assignedStart = null } =
     handicap,
     octaves: game.players.length,
     assisted: game.assists,
+    elapsedSec: lastPlayed,
   });
 
   attempt.evaluation = evaluation;

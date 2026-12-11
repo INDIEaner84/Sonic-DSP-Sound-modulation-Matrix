@@ -539,6 +539,8 @@
                 </label>
                 <label class="switch"><input type="checkbox" id="loopOverdub" checked />
                   <span>Overdub</span></label>
+                <label class="switch"><input type="checkbox" id="loopMetronome" checked />
+                  <span>Metronom</span></label>
               </div>
               <div class="loop-bar">
                 <div class="loop-bar-fill" id="loopBarFill"></div>
@@ -669,6 +671,8 @@
               <button class="btn big" id="gameStartBtn" type="button">Spiel starten</button>
               <button class="btn ghost" id="gameListenBtn" type="button" disabled>Vorspielen</button>
               <button class="btn ghost" id="gameNextBtn" type="button" disabled>Weiter</button>
+              <button class="btn ghost" id="gameRetryBtn" type="button" disabled
+                title="Nur für den Letztplatzierten, einmal pro Runde">Nochmal</button>
             </div>
             <div class="game-turn" id="gameTurn" role="status" aria-live="polite"></div>
           </section>

@@ -81,6 +81,12 @@ export function generateMelody({
   slots = 8,
   shape = 'stepwise',
   maxInterval = 0,
+  /* Harte Obergrenze für den Ambitus in **Halbtönen** (0 = keine Grenze).
+   * Nötig für das Octave Duel: dort spielt jeder in *einer* Oktave, also muss
+   * die Aufgabe auch in eine Oktave passen. Ohne die Grenze erzeugte Stufe 5
+   * Melodien mit bis zu 14 Halbtönen Spanne — die letzten Töne lagen dann
+   * außerhalb der Spieleroktave und waren nicht erreichbar. */
+  maxSpan = 0,
 } = {}) {
   const level = clampDifficulty(difficulty);
   const profile = DIFFICULTY[level];
@@ -142,10 +148,25 @@ export function generateMelody({
     const isRest = profile.rests && i > 0 && i < count - 1 && rand() < 0.12;
 
     if (!isRest) {
+      const midi = degreeMidi(degree, rootPc, rootMidi, scale);
+      /* Ambitus-Grenze: eine Note, die nicht mehr in die erlaubte Spanne passt,
+       * wird auf die nächstgelegene Stufe *innerhalb* der Grenze gelegt — nicht
+       * abgeschnitten, sonst entstünde eine Tonwiederholung, die wie ein Fehler
+       * klingt. */
+      let finalMidi = midi;
+      if (maxSpan > 0 && (midi < rootMidi || midi > rootMidi + maxSpan)) {
+        let d = degree;
+        const step = midi > rootMidi + maxSpan ? -1 : 1;
+        while (d + step >= 1 && (finalMidi < rootMidi || finalMidi > rootMidi + maxSpan)) {
+          d += step;
+          finalMidi = degreeMidi(d, rootPc, rootMidi, scale);
+        }
+        degree = d;
+      }
       notes.push({
         slot,
         degree,
-        midi: degreeMidi(degree, rootPc, rootMidi, scale),
+        midi: finalMidi,
         dur: 1,
       });
     }
@@ -346,6 +367,11 @@ export function matchNotes(played, expected, { tolerance = DEFAULT_TOLERANCE, pi
     /** Trefferquote inkl. „fast richtig" — für weiche Fortschrittsanzeige. */
     nearRate: (hitCount + counts.near) / total,
     accuracy: hitCount / Math.max(1, played.length + counts.missing),
+    /* Die erwarteten Noten mitgeben: die Wertung braucht sie, um die
+     * Soll-Dauer einer Aufgabe zu kennen (Tempobonus im Speed-Modus). Ohne
+     * sie wäre „schnell gespielt" nicht von „im vorgegebenen Tempo gespielt"
+     * zu unterscheiden. */
+    expected,
     meanTimingError: timingCount ? timingSum / timingCount : null,
     maxTimingError: timingCount ? timingMax : null,
     exactOctaves,

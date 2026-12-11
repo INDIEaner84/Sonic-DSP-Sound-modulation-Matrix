@@ -15,6 +15,8 @@ import {
   createGame,
   startRound,
   startTurn,
+  retryState,
+  useRetry,
   beginAttempt,
   recordNote,
   finishAttempt,
@@ -27,7 +29,7 @@ import {
   GAME_MODE_IDS,
   OCTAVE_RANGES,
 } from './game.js';
- './scoring.js';
+
 import { noteToName } from './theory.js';
 import {
   el,
@@ -378,6 +380,13 @@ export function createGameView({
       armPlayer();
       return;
     }
+    /* Nach einem Versuch mit offener Wiederholung: „Weiter" nimmt das Ergebnis
+     * an, ohne neu zu spielen. */
+    if (state.phase === 'judge-retry') {
+      state.phase = 'judge';
+      proceedAfterTurn(g);
+      return;
+    }
     if (state.phase !== 'play') return;
 
     const result = finishAttempt(g, { startTime: state.answerStart });
@@ -406,6 +415,31 @@ export function createGameView({
     renderPlayers();
     renderScore();
 
+    /* Ausgleichswiederholung: nur dem Letztplatzierten, nur einmal pro Runde.
+     * Der Versuch bleibt in der Wertung; „Nochmal" beginnt denselben Zug neu. */
+    const retry = retryState(g);
+    const retryBtn = $('gameRetryBtn');
+    if (retryBtn) {
+      retryBtn.disabled = !retry.allowed;
+      retryBtn.textContent = retry.allowed ? 'Nochmal (Ausgleich)' : 'Nochmal';
+      retryBtn.title = retry.allowed
+        ? 'Einmalige Wiederholung für den letzten Platz — der bessere Versuch zählt'
+        : retry.reason;
+    }
+    if (retry.allowed) {
+      renderTurn('Du bist Letzter — du darfst diesen Zug einmal wiederholen. '
+        + '„Nochmal" startet ihn neu, „Weiter" nimmt das Ergebnis an.');
+      state.phase = 'judge-retry';
+      return;
+    }
+
+    proceedAfterTurn(g);
+  }
+
+  /** Zug abschließen: nächster Spieler oder Rundenende. */
+  function proceedAfterTurn(g) {
+    const retryBtn = $('gameRetryBtn');
+    if (retryBtn) retryBtn.disabled = true;
     const adv = advanceTurn(g);
     if (adv.roundOver) {
       state.phase = 'roundEnd';
@@ -427,6 +461,24 @@ export function createGameView({
       renderPlayers();
       setTimeout(() => playRoundMelody(), 500);
     }
+  }
+
+  /** Wiederholung starten (nur wenn sie zusteht). */
+  function retryTurn() {
+    const g = state.game;
+    if (!g || state.phase !== 'judge-retry') return;
+    const r = useRetry(g);
+    if (!r.ok) {
+      toast(r.reason, 'warn');
+      return;
+    }
+    state.phase = 'listen';
+    setPhaseTag('WIEDERHOLUNG');
+    const player = g.players.find((p) => p.id === g.order[g.turn]);
+    renderTurn(`${player ? player.name : '—'}: Ausgleichswiederholung. `
+      + 'Dein erster Versuch bleibt in der Wertung.');
+    renderPlayers();
+    setTimeout(() => playRoundMelody(), 400);
   }
 
   function endGame() {
@@ -498,11 +550,13 @@ export function createGameView({
     renderRound();
   });
   $('gameStartBtn')?.addEventListener('click', startGame);
+  /* Beim Spielstart darf keine alte Wiederholung offen stehen bleiben. */
   $('gameListenBtn')?.addEventListener('click', () => {
     if (!state.game) return;
     playRoundMelody();
   });
   $('gameNextBtn')?.addEventListener('click', nextButton);
+  $('gameRetryBtn')?.addEventListener('click', retryTurn);
 
   if (views) {
     views.register('game', {

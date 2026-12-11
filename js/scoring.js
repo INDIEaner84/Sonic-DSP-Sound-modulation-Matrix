@@ -46,6 +46,10 @@ export function scoreAttempt({
   handicap = 0,
   octaves = 1,
   assisted = false,
+  /* Tatsächlich gebrauchte Spielzeit in Sekunden (optional). Nur damit lässt
+   * sich „Punkte für Tempo" ehrlich vergeben — der BPM-Faktor allein sagt
+   * nichts darüber, wie schnell jemand gespielt hat. */
+  elapsedSec = null,
 } = {}) {
   const cfg = MODE_POINTS[clampMode(mode)];
   const level = Math.max(1, Math.min(5, Math.round(difficulty)));
@@ -65,10 +69,32 @@ export function scoreAttempt({
    *    0 % ab dem doppelten Toleranzfenster. */
   let timingPoints = 0;
   const tolerance = ev.tolerance?.timing ?? 0.25;
+  /* Soll-Dauer: aus der letzten erwarteten Note und dem Tempo. Nur wenn die
+   * Bewertung Zeiten mitbringt (matchNotes tut das). */
+  const expectedSec = (() => {
+    const exp = ev.expected || null;
+    if (!exp || !exp.length) return null;
+    const last = exp[exp.length - 1];
+    if (typeof last.time !== 'number') return null;
+    return last.time + 0.001;
+  })();
+  /* Tempofaktor: gemessene Spielzeit, wenn vorhanden — sonst der Faktor aus dem
+   * Tempo der Aufgabe. Der Unterschied ist wichtig: der alte Faktor war für
+   * alle Spieler gleich und konnte „schnell gespielt" nicht belohnen. */
+  let speedFactor = 1;
+  if (mode === 'speed') {
+    if (elapsedSec != null && expectedSec != null && expectedSec > 0 && elapsedSec > 0) {
+      /* Verhältnis Soll-/Ist-Zeit, begrenzt auf 0,5–2. Wer die Aufgabe in
+       * halber Zeit spielt, bekommt den doppelten Tempobonus — mehr wäre
+       * absurd, weil dann Noten fehlen. */
+      speedFactor = Math.max(0.5, Math.min(2, expectedSec / elapsedSec));
+    } else {
+      speedFactor = Math.max(0.5, Math.min(2, bpm / 100));
+    }
+  }
   if (hits > 0 && ev.meanTimingError != null) {
     const ratio = Math.max(0, 1 - ev.meanTimingError / (tolerance * 2));
-    const speedBoost = mode === 'speed' ? Math.max(0.5, Math.min(2, bpm / 100)) : 1;
-    timingPoints = Math.round(hits * cfg.timingBonus * ratio * speedBoost * levelFactor);
+    timingPoints = Math.round(hits * cfg.timingBonus * ratio * speedFactor * levelFactor);
   }
 
   /* 3. Abzüge: nur im Rhythm-Modus, und nur für klar falsche Noten.
@@ -101,6 +127,9 @@ export function scoreAttempt({
       hitPoints,
       timingPoints,
       penaltyPoints,
+      speedFactor,
+      elapsedSec,
+      expectedSec,
       base,
       teamDivisor,
       handicapBonus,

@@ -225,6 +225,26 @@ nachgezogen — nicht umbenannt, sondern umgesetzt:
 | **Audioexport** | nur Projekt-JSON aus der Loop Station | `js/solo-capture.js`: eigener Bus, WAV der Solostimme, ohne Mix |
 | **Lernstand** | nur im `localStorage`, an einen Browser gebunden | Export und Import als JSON-Datei, mit Bestätigung vor dem Ersetzen |
 
+### 6.3 Abnahme gegen den Auftragstext (dritte Runde)
+
+Nach der zweiten Runde war alles grün (496/496) — und trotzdem an sieben Stellen
+falsch. Die Abnahme hat nicht nach Tests gefragt, sondern nach der Zusage im
+Auftrag und dann im Code nachgesehen:
+
+| Zusage | Befund | Behebung |
+| --- | --- | --- |
+| „Synchronisierung aller Spuren" | Wiedergabe plante jede Note bis zu 4× (überlappende Fenster), und die Eins des Loops fehlte ab Durchlauf 2 | Cursor-Planung statt Fenster-Cache |
+| „Jeder Spieler bekommt eine eigene Oktave" | Aufgaben ragten bis zu 3 Halbtöne aus der Oktave heraus | `maxSpan` bei der Generierung + `fitIntoRange` bei der Transposition |
+| „Polyrhythmik 3:2 / 3:4" | waren Triolen; Klick auf dem Grundpuls | `polyrhythmPattern`, Klick in der Gegenstimme |
+| „Metronom und Count-in" | Count-in stumm, Metronom im UI nicht schaltbar | Klicks auf die Audio-Uhr, `loopMetronome` ergänzt |
+| „Punkte für Tempo" (Speed) | fester Faktor aus dem Aufgaben-Tempo, unabhängig vom Spiel | gemessene Spielzeit gegen Soll-Dauer |
+| „Notenlängen, soweit messbar" | nur Anschläge gemessen | Haltedauer über pointerup/keyup |
+| „optional eine zusätzliche Wiederholung" | `extraTry` berechnet, nie angeboten | „Nochmal"-Knopf, einmal, nur für den Letzten |
+
+Jeder dieser Punkte hat jetzt einen Test, der bei Rückbau fehlschlägt — das
+wurde für die UI-Punkte einzeln nachgeprüft (Fix zurückbauen, Test muss rot
+werden, Fix wieder einbauen).
+
 Nebenbei: **Bereichsspuren** räumen sich beim Verlassen eines Bereichs ab.
 Vorher hätte ein Rundgang durch LOOP und IMPRO acht der acht Projektspuren
 belegt, ohne dass man es sieht (die Spurenliste zeigt sie ausgeschaltet).

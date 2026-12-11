@@ -4,7 +4,7 @@ import { test, assert, eq, near, setFile } from './harness.mjs';
 setFile('rhythm');
 import {
   TIME_SIGNATURES, SUBDIVISIONS, CELLS, generateRhythm, expectedLengths,
-  evaluateRhythm, timingVerdict, polyrhythm, compareRhythmOrder,
+  evaluateRhythm, timingVerdict, polyrhythm, polyrhythmPattern, compareRhythmOrder, compareLengths,
 } from '../js/rhythm.js';
 
 test('Rhythmus: Taktarten haben die richtigen Schlagzahlen', () => {
@@ -263,4 +263,106 @@ test('Zellen-Bausteine sind nicht leer', () => {
   for (const [name, cell] of Object.entries(CELLS)) {
     assert(Array.isArray(cell) && cell.length > 0, `${name} ist leer`);
   }
+});
+
+/* ------------------------------------------------ Polyrhythmik (Nachtrag)
+ *
+ * Der Fehler: die Übungen „3 gegen 2" und „3 gegen 4" liefen als reine Triolen.
+ * Gespielt wurde also nur die obere Stimme, und der Klick lag auf dem Grundpuls
+ * statt auf der Gegenstimme — Polyrhythmik war damit nur ein Etikett.
+ */
+
+test('Polyrhythmik 3:2 als spielbares Muster: 3 Schläge pro Takt, Klick auf 2', () => {
+  const p = polyrhythmPattern({ against: 3, over: 2, bpm: 120, bars: 2, beatsPerBar: 4, countInBars: 1 });
+  eq(p.events.length, 6, '3 pro Takt × 2 Takte');
+  eq(p.clicks.length, 4, '2 pro Takt × 2 Takte');
+  /* 120 BPM, Count-in 1 Takt = 2 s. Takt 1: 2.00, 2.67, 3.33; Takt 2: 4.00… */
+  near(p.events[0].time, 2.0, 1e-9);
+  near(p.events[1].time, 2.0 + 2 / 3, 1e-9);
+  near(p.events[2].time, 2.0 + 4 / 3, 1e-9);
+  /* Der Klick ist nicht der Grundpuls des Musters, sondern die Gegenstimme. */
+  near(p.clicks[0].time, 2.0, 1e-9);
+  near(p.clicks[1].time, 3.0, 1e-9);
+});
+
+test('Polyrhythmik 3:4: 3 gegen 4 im selben Takt', () => {
+  const p = polyrhythmPattern({ against: 3, over: 4, bpm: 120, bars: 1, beatsPerBar: 4, countInBars: 0 });
+  eq(p.events.length, 3);
+  eq(p.clicks.length, 4);
+  /* 3:4 über 4 Grundschläge = 2 s: 0, 0.667, 1.333 */
+  near(p.events[1].time, 2 / 3, 1e-9);
+  near(p.events[2].time, 4 / 3, 1e-9);
+  near(p.clicks[2].time, 1.0, 1e-9);
+});
+
+test('Polyrhythmik: perfekt gespielt ergibt 100 %', () => {
+  const p = polyrhythmPattern({ against: 3, over: 2, bpm: 120, bars: 2, beatsPerBar: 4, countInBars: 1 });
+  const played = p.events.map((e) => ({ time: e.time, velocity: 0.8 }));
+  const r = evaluateRhythm(played, p, { toleranceSec: 0.12, windowSec: 0.25 });
+  eq(r.onTime, 6);
+  eq(r.hitRate, 1);
+});
+
+test('Polyrhythmik: die falsche Stimme fällt durch', () => {
+  const p = polyrhythmPattern({ against: 3, over: 2, bpm: 120, bars: 2, beatsPerBar: 4, countInBars: 1 });
+  /* Wer nur den Klick mitspielt, hat die Aufgabe verfehlt. */
+  const played = p.clicks.map((c) => ({ time: c.time, velocity: 0.8 }));
+  const r = evaluateRhythm(played, p, { toleranceSec: 0.12, windowSec: 0.25 });
+  assert(r.hitRate < 0.5, `Trefferquote ${r.hitRate} — die Gegenstimme dürfte nicht durchgehen`);
+});
+
+test('Polyrhythmik: 40 ms Verzögerung wird als 40 ms gemessen', () => {
+  const p = polyrhythmPattern({ against: 3, over: 2, bpm: 120, bars: 1, beatsPerBar: 4, countInBars: 1 });
+  const played = p.events.map((e) => ({ time: e.time + 0.04, velocity: 0.8 }));
+  const r = evaluateRhythm(played, p, { toleranceSec: 0.12, windowSec: 0.25 });
+  near(r.meanMs, 40, 0.5);
+});
+
+/* ------------------------------------------------- Notenlängen (Nachtrag)
+ *
+ * Vorher wurde nur der Anschlag gemessen. „Notenlängen, soweit messbar" stand
+ * im Auftrag, war aber nicht umgesetzt: ein Staccato-Spieler und ein
+ * Legato-Spieler bekamen dasselbe Ergebnis.
+ */
+
+test('Notenlängen: gehaltene Dauer wird gegen die Soll-Länge geprüft', () => {
+  const r = generateRhythm({
+    timeSignature: '4/4', subdivision: 2, bars: 1, bpm: 120, seed: 3,
+    cells: ['eighthPair', 'quarter'], countInBars: 1,
+  });
+  const lens = expectedLengths(r);
+  /* Korrekt gehalten: die Länge, die das Muster vorsieht. */
+  const held = r.events.map((e, i) => ({ time: e.time, duration: lens[i].length, velocity: 0.8 }));
+  const ev = evaluateRhythm(held, r);
+  const cmp = compareLengths(held, r, { pairs: ev.hits });
+  eq(cmp.measured, r.events.length);
+  near(cmp.meanAbsDiff, 0, 1e-9);
+  eq(cmp.verdict, 'Längen gut getroffen');
+});
+
+test('Notenlängen: alles zu kurz wird als deutlich daneben erkannt', () => {
+  const r = generateRhythm({
+    timeSignature: '4/4', subdivision: 2, bars: 1, bpm: 120, seed: 3,
+    cells: ['eighthPair', 'quarter'], countInBars: 1,
+  });
+  const lens = expectedLengths(r);
+  const staccato = r.events.map((e, i) => ({ time: e.time, duration: lens[i].length * 0.2, velocity: 0.8 }));
+  const ev = evaluateRhythm(staccato, r);
+  const cmp = compareLengths(staccato, r, { pairs: ev.hits });
+  eq(cmp.hits, 0);
+  eq(cmp.verdict, 'Längen deutlich daneben');
+});
+
+test('Notenlängen: ohne Loslassen wird keine Länge behauptet', () => {
+  const r = generateRhythm({
+    timeSignature: '4/4', subdivision: 2, bars: 1, bpm: 120, seed: 3,
+    cells: ['quarter'], countInBars: 1,
+  });
+  /* Nur Anschläge — `duration` fehlt, wie bei einem reinen Tap. */
+  const taps = r.events.map((e) => ({ time: e.time, velocity: 0.8 }));
+  const ev = evaluateRhythm(taps, r);
+  const cmp = compareLengths(taps, r, { pairs: ev.hits });
+  eq(cmp.measured, 0);
+  eq(cmp.meanAbsDiff, null);
+  assert(!cmp.verdict.includes('%'), `erfundene Bewertung: ${cmp.verdict}`);
 });
