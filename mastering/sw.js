@@ -8,7 +8,7 @@
  * Keine Cloud, keine externen Hosts — der Cache enthält nur eigene Dateien.
  * ========================================================================== */
 
-const CACHE_VERSION = 'mastering-v2';
+const CACHE_VERSION = 'mastering-v3';
 const SHELL = [
   './',
   './index.html',
@@ -25,6 +25,7 @@ const SHELL = [
   './js/music.js',
   './js/player.js',
   './js/tutorial.js',
+  './vendor/fflate.js',
   './js/processing.js',
   './js/qa.js',
   './js/report.js',

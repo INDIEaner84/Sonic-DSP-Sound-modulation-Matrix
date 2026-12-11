@@ -8,17 +8,28 @@ Beeinflussung des bestehenden Sonic-DSP-Projekts.
 
 ## 1. Ergebnis in einem Satz
 
-**Das Mastering-Modul hat null Laufzeit-Abhängigkeiten** — kein NPM-Paket, keine
-WASM-Bibliothek, kein CDN-Aufruf, kein Web-Font, kein Tracking. Es läuft
+**Das Mastering-Modul hat keine externen Laufzeit-Abhängigkeiten** — kein
+CDN-Aufruf, kein Web-Font, kein Tracking, keine WASM-Bibliothek. Es läuft
 vollständig offline aus den Dateien, die im Repository liegen.
+
+Eine einzige Fremddatei wird mitgeliefert: `fflate` (MIT) als Kopie in
+`mastering/vendor/fflate.js` für gzip-komprimierte Projektdateien. Sie liegt im
+Repo, wird nicht nachgeladen und ist damit auch offline verfügbar. Begründung
+und Umfang: Abschnitt 2 und `docs/OPEN-SOURCE-STRATEGIE.md` §10.1.
 
 ## 2. Direkte Abhängigkeiten
 
 | Paket | Version | Typ | Lizenz | Verwendet von | Risiko |
 | --- | --- | --- | --- | --- | --- |
 | `jsdom` | ^24.1.3 | devDependency | MIT | UI-Tests der **bestehenden** Sonic-DSP-App (`npm run test:ui`) | keins — nicht im Mastering-Modul referenziert, nicht ausgeliefert |
+| `fflate` | ^0.8.4 | devDependency (Quelle) | MIT | Nur als Quelle für die Kopie `mastering/vendor/fflate.js` (gzip für Projektdateien) | niedrig — 0 transitive Pakete, reine Funktionen ohne I/O |
 
-Weiter nichts. `package.json` enthält keine `dependencies`-Sektion.
+`package.json` enthält weiterhin **keine** `dependencies`-Sektion: beide Pakete
+sind devDependency. `fflate` wird zur Laufzeit nicht aus `node_modules` geladen —
+der Browser bekommt die kopierte Datei. Der Grund ist der fehlende Build-Schritt:
+ein nackter Modul-Spezifizierer (`import 'fflate'`) würde im Browser scheitern.
+
+Transitiv bringt `fflate` **null** Pakete mit.
 
 ## 3. Transitive Abhängigkeiten
 

@@ -1,6 +1,6 @@
 # Indieaner Mastering Studio — Abschlussbericht
 
-Stand: 11. Dezember 2026 · Branch `arena/3bc75d6e-sonic-dsp-sound-modulation-branch`
+Stand: 11. Dezember 2026 · Branch `arena/3bc75d6e-sonic-dsp-sound-modulation-mat`
 
 ---
 
@@ -11,9 +11,10 @@ bestehenden Sonic-DSP-Synthesizer **nicht anfasst** (eigene HTML-Datei, eigenes
 CSS, eigenes JS-Modulverzeichnis, eigener Service Worker, eigenes Manifest).
 
 ```
-mastering/          App (6.451 Zeilen Produktivcode, 15 JS-Module)
+mastering/          App (15 JS-Module + Lernmodus, eigener Vendor-Code für gzip)
 docs/               Technische Referenz, Lizenzaudit, Abhängigkeitsaudit
-mastering/tests/    200 Tests + Fixture-Generator
+mastering/tests/    223 Tests + Fixture-Generator
+assets/instruments/ ein selbst erzeugtes CC0-Demo-Instrument (1,4 MB)
 ```
 
 Aufruf: `npm start` → `http://localhost:3000/mastering/`
@@ -35,11 +36,11 @@ ausführt. Diese Trennung ist im Code erzwungen, nicht nur dokumentiert.
 
 | Suite | Ergebnis |
 | --- | --- |
-| `npm run test:mastering` | **200/200** |
-| `npm test` (bestehende Sonic-DSP-Tests) | **145/145** — unverändert grün |
-| `npm run test:all` | 345/345 |
+| `npm run test:mastering` | **223/223** |
+| `npm test` (bestehende Sonic-DSP-Tests + Instrument) | **155/155** — unverändert grün |
+| `npm run test:all` | 378/378 |
 
-Die 200 Mastering-Tests prüfen **nachrechenbare Erwartungswerte**, keine
+Die Mastering-Tests prüfen **nachrechenbare Erwartungswerte**, keine
 Momentaufnahmen:
 
 - 1 kHz, Amplitude 0,5 → −6,02 dBFS Peak, −9,03 dBFS RMS, Crest 3,01 dB

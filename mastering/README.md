@@ -26,6 +26,7 @@ http://localhost:3000/mastering/
 | Mix-Analyse | Frequenz-/Dynamik-/Stereo-/Technik-Befunde mit Schweregrad, Ursache, Vorschlag und Kennzeichnung „im Mastering korrigierbar" vs. „Mix-Ebene nötig" |
 | PWA | Manifest, Service Worker (Offline-App-Shell), IndexedDB (Projekte/Presets/Einstellungen), Speicherverwaltung |
 | **Lernmodus** | 5 Lektionen, je ein Regler mit Live-Messung und Hörprobe am echten DSP — inkl. Übungsbett (deterministisch, 8 s) |
+| Projektdatei | Backup als `*.mastering.json.gz` (gzip, typisch 80–90 % kleiner, deterministisch). Lesen akzeptiert auch altes unkomprimiertes JSON. Enthält Metadaten, Analysen und Einstellungen — **keine Audiodaten** |
 | A/B | Lautheitsangepasster Vergleich (Original/Neutral/Warm/Powerful) — Pegelangleichung nur für die Abhöre, nie in der Exportdatei |
 
 ## Schnellstart
@@ -73,7 +74,7 @@ mastering/
 │   ├── processing.js       DSP-Kette + Lautheits-Nachregelung
 │   ├── qa.js               Qualitätskontrolle + Export-Integrität
 │   ├── export.js           Exportprofile, Rendering, Dither-Logik
-│   ├── report.js           Analysebericht (Markdown/JSON)
+│   ├── report.js           Analysebericht + komprimierte Projektdatei (.gz)
 │   ├── storage.js          IndexedDB, Speicherverwaltung
 │   ├── charts.js           Canvas-Visualisierungen (reale Daten)
 │   ├── player.js           Wiedergabe + Lautheitsangepasster A/B
@@ -88,6 +89,16 @@ mastering/
 Die Analyse- und Entscheidungsschicht manipuliert **niemals** Audiodaten. Sie erzeugt
 ein JSON-Profil, das `processing.js` ausführt. Das ist strukturell im Code erzwungen.
 
+**Projektdatei (`.mastering.json.gz`):** Ein Backup enthält Projekte, Presets und
+Einstellungen als gzip-komprimiertes JSON. Gemessen an einem Projekt mit zwei
+Mastern: 24,6 kB → 3,9 kB (84 % kleiner). Der gzip-Header wird mit `mtime: 0`
+geschrieben, damit gleiche Inhalte byte-identische Dateien ergeben. Beim Laden
+werden auch unkomprimierte Backups älterer Versionen akzeptiert; beschädigte
+gzip-Daten und fremde Dateien werden mit konkreter Meldung abgelehnt
+(`1F 8B` erwartet). Es wird **nichts gelöscht**: gleiche IDs werden
+überschrieben, alles andere bleibt. Der Lernfortschritt wird bewusst *nicht*
+aus einem Backup übernommen — er gehört zur Person am Gerät, nicht zum Projekt.
+
 ## Was bewusst nicht implementiert ist
 
 Keine Attrappen — diese Funktionen fehlen und sind als fehlend gekennzeichnet:
@@ -95,6 +106,7 @@ Keine Attrappen — diese Funktionen fehlen und sind als fehlend gekennzeichnet:
 | Funktion | Grund |
 | --- | --- |
 | MP3/AAC-Export | Kein lizenzunkritischer lokaler Encoder eingebunden. WAV-Export ist vollständig. |
+| Demo-Instrument | Ein einziges, selbst erzeugtes CC0-Instrument (`assets/instruments/indieaner-demo-synth.sf2`, 1,4 MB). Kein Nachladen, keine Fremdaufnahme. Andere `.sf2`-Dateien sind willkommen. |
 | Taktmaß-Erkennung | Aus Perkussion allein nicht zuverlässig bestimmbar — die UI zeigt „nicht bestimmt" statt eines geratenen Werts. |
 | Instrumentenerkennung mit hoher Sicherheit | Ohne trainierte Modelle nicht möglich. Es werden ausschließlich Hypothesen mit Evidenz und Konfidenz ausgegeben; ohne Treffer lautet das Ergebnis „unbekannt". |
 | Emotionale Klassifikation | Nur als klar getrennte, als „heuristisch" markierte Nebenbemerkung, nie als Messung. |

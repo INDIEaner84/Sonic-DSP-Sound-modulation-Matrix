@@ -352,8 +352,13 @@
       <div class="row">
         <button class="btn" id="persistBtn">Persistenten Speicher anfordern</button>
         <button class="btn btn-ghost" id="clearAudioBtn">Eingebettetes Audio löschen</button>
-        <button class="btn btn-ghost" id="backupBtn">Backup (JSON)</button>
+        <button class="btn" id="backupBtn">Backup speichern (.gz)</button>
+        <button class="btn btn-ghost" id="restoreBtn">Backup laden</button>
+        <input type="file" id="restoreInput" accept=".gz,.json,application/gzip,application/json" hidden>
       </div>
+      <p class="fineprint" id="backupHint">Backups werden gzip-komprimiert gespeichert
+      (typisch 80–90 % kleiner). Die Datei enthält Metadaten, Analysen und Einstellungen —
+      <strong>keine Audiodaten</strong>. Ein unkomprimiertes JSON wird beim Laden ebenfalls akzeptiert.</p>
     </section>
   </section>
 

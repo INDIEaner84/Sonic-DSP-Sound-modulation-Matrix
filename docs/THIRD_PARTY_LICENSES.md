@@ -7,22 +7,31 @@ Stand: 2026-12-11 · Gilt für das Unterprojekt `mastering/` in diesem Repositor
 
 ## Kurzfassung
 
-**Das Mastering Studio enthält keinen fremden Quellcode.** Alle DSP-, Analyse-,
-Musikanalyse- und UI-Module wurden eigenständig implementiert. Es gibt keine
-Laufzeit-Abhängigkeiten (keine NPM-Pakete, keine WASM-Bibliotheken, keine CDNs,
-keine Web-Fonts, keine Tracking-Skripte).
+**Das Mastering Studio enthält genau eine fremde Codedatei.** Alle DSP-,
+Analyse-, Musikanalyse- und UI-Module wurden eigenständig implementiert. Die
+einzige Ausnahme ist der gzip-Algorithmus für komprimierte Projektdateien:
 
-Damit ist das Modul frei von Copyleft-Verpflichtungen (GPL/AGPL) und von
-Namensnennungspflichten Dritter. Die unten genannten Projekte dienten
+| Datei | Herkunft | Lizenz | Umfang |
+| --- | --- | --- | --- |
+| `mastering/vendor/fflate.js` | `fflate` 0.8.4 (Arjun Barrett) | **MIT** | 95 kB, genutzt: `gzipSync`/`gunzipSync` |
+| `mastering/vendor/fflate.LICENSE` | Lizenztext wie von der Quelle geliefert | MIT | 1,1 kB |
+
+MIT verlangt die Beibehaltung des Copyright- und Lizenztextes — beides liegt
+neben der Datei. Es bestehen **keine** Copyleft-Verpflichtungen (kein GPL/AGPL).
+Eine Selbstimplementierung von DEFLATE wäre möglich, aber ein bekannter,
+geprüfter Kompressor ist hier die bessere Wahl: der Algorithmus ist
+sicherheitsrelevanter Parser-Code, den man nicht aus Übung neu schreibt.
+
+Alle übrigen Module sind eigenständig. Die unten genannten Projekte dienten
 ausschließlich als **konzeptionelle und mathematische Referenz**.
 
 ## 1. Abhängigkeitsinventar
 
 | Kategorie | Anzahl | Details |
 | --- | --- | --- |
-| Laufzeit-Abhängigkeiten (Browser) | 0 | Vanilla ES-Module, keine Imports von außerhalb `mastering/js/` |
+| Laufzeit-Abhängigkeiten (Browser) | 1 | `fflate` 0.8.4 (MIT), als Kopie in `mastering/vendor/` — nur gzip für Projektdateien |
 | Laufzeit-Abhängigkeiten (Node) | 0 | Testsuite nutzt nur Node-Bordmittel + repo-eigenes Harness |
-| Dev-Abhängigkeiten | 1 (geerbt) | `jsdom` (MIT) — nur für die UI-Tests der bestehenden Sonic-DSP-App, nicht für das Mastering-Modul |
+| Dev-Abhängigkeiten | 2 | `jsdom` (MIT, UI-Tests der bestehenden App) und `fflate` (MIT, nur als Quelle für die Vendor-Kopie; das npm-Paket wird zur Laufzeit nicht geladen) |
 | Web-Fonts | 0 | Systemschrift-Stack (`-apple-system`, `Segoe UI`, …) |
 | Icons | 0 | Selbst erzeugte SVG/PNG-Grafiken |
 | Build-Tools | 0 | Kein Bundler, kein Transpiler — direkt ausgelieferte ES-Module |

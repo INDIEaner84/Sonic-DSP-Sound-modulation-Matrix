@@ -17,8 +17,8 @@ import { analyzeMixProblems } from './mix.js';
 import { runQa } from './qa.js';
 import { renderExport, EXPORT_PROFILES, exportFileName, downloadBuffer, ditherNeeded } from './export.js';
 import { decodeAudioFile, describeImport, estimateMemory, browserDecoderAvailable } from './import.js';
-import { loadSettings, saveSettings, saveProject, listProjects, deleteProject, savePreset, listPresets, deletePreset, storageStatus, requestPersistence, clearEmbeddedAudio, exportBackup } from './storage.js';
-import { buildReport, reportToMarkdown, downloadText } from './report.js';
+import { loadSettings, saveSettings, saveProject, listProjects, deleteProject, savePreset, listPresets, deletePreset, storageStatus, requestPersistence, clearEmbeddedAudio, exportBackup, importBackup } from './storage.js';
+import { buildReport, reportToMarkdown, downloadText, downloadBytes, packProject, unpackProject, PROJECT_FILE_EXT } from './report.js';
 import { Player, loudnessMatch } from './player.js';
 import { createTutorial } from './tutorial.js';
 import {
@@ -1453,8 +1453,43 @@ function wireGlobal() {
     renderStorage();
   });
   $('backupBtn').addEventListener('click', async () => {
-    const data = await exportBackup();
-    downloadText(JSON.stringify(data, null, 2), `mastering-backup-${Date.now()}.json`, 'application/json');
+    try {
+      const data = await exportBackup();
+      // gzip-komprimiert: Analysen und Protokolle sind JSON mit vielen Zahlen,
+      // gzip holt dort typisch 80–90 % heraus. Der Dateiname endet auf .gz,
+      // damit das Betriebssystem die Datei richtig behandelt.
+      const packed = packProject(data);
+      const stamp = new Date().toISOString().slice(0, 10);
+      downloadBytes(packed.bytes, `mastering-backup-${stamp}${PROJECT_FILE_EXT}`,
+        'application/gzip');
+      toast(`Backup gespeichert: ${(packed.rawBytes / 1024).toFixed(0)} kB → `
+        + `${(packed.bytes.length / 1024).toFixed(0)} kB (${packed.meta.savedPercent} % kleiner)`);
+    } catch (err) {
+      toast(`Backup fehlgeschlagen: ${err.message}`, true);
+    }
+  });
+
+  $('restoreBtn').addEventListener('click', () => $('restoreInput').click());
+  $('restoreInput').addEventListener('change', async (ev) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = ''; // gleiche Datei erneut wählbar machen
+    if (!file) return;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const parsed = unpackProject(bytes);
+      if (!parsed.ok) {
+        toast(`Backup nicht lesbar: ${parsed.errors[0]}`, true);
+        return;
+      }
+      const count = await importBackup(parsed.project);
+      toast(`Backup ${parsed.compressed ? '(gzip) ' : ''}eingelesen: ${count.projects} Projekte, `
+        + `${count.presets} Presets`);
+      renderProjects();
+      renderSettings();
+      renderStorage();
+    } catch (err) {
+      toast(`Backup-Import fehlgeschlagen: ${err.message}`, true);
+    }
   });
 
   // Presets

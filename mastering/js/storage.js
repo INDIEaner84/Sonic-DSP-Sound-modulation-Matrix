@@ -194,3 +194,49 @@ export async function exportBackup() {
     settings: await loadSettings(),
   };
 }
+
+/* ═══════════════════════════════════════════════════════ Backup einlesen ══ */
+
+/**
+ * Liest ein zuvor exportiertes Backup zurück in die Datenbank.
+ *
+ * Regeln (bewusst konservativ):
+ *  - Es wird **nichts gelöscht**. Ein Projekt mit gleicher ID wird
+ *    überschrieben, alles andere bleibt erhalten.
+ *  - Unbekannte Felder werden ignoriert, nicht abgelehnt — ein Backup aus
+ *    einer neueren Version soll wenigstens die bekannten Teile einlesen.
+ *  - Eingebettetes Audio ist NICHT Teil eines Backups (bewusst, siehe
+ *    `exportBackup`). Nach dem Einlesen fehlt es und wird als solches
+ *    angezeigt, statt stillschweigend zu fehlen.
+ *
+ * Rückgabe: { projects, presets, settings: boolean }
+ */
+export async function importBackup(backup) {
+  if (!backup || typeof backup !== 'object') {
+    throw new Error('Backup ist kein Objekt.');
+  }
+  if (backup.app && backup.app !== 'Indieaner Mastering Studio') {
+    throw new Error(`Fremdes Backup: "${backup.app}".`);
+  }
+  const counts = { projects: 0, presets: 0, settings: false };
+
+  for (const project of Array.isArray(backup.projects) ? backup.projects : []) {
+    if (!project || !project.id) continue;
+    await saveProject(project);
+    counts.projects += 1;
+  }
+  for (const preset of Array.isArray(backup.presets) ? backup.presets : []) {
+    if (!preset || !preset.id) continue;
+    await savePreset(preset);
+    counts.presets += 1;
+  }
+  if (backup.settings && typeof backup.settings === 'object') {
+    const { id, updatedAt, ...patch } = backup.settings;
+    // Lernfortschritt bewusst NICHT aus dem Backup übernehmen: Er gehört zur
+    // Person am Gerät, nicht zum Projekt.
+    delete patch.tutorialProgress;
+    await saveSettings(patch);
+    counts.settings = true;
+  }
+  return counts;
+}

@@ -20,9 +20,13 @@ als Audio-Asset.
 "devDependencies": { "jsdom": "^24.1.3" }
 ```
 
-`jsdom` ist die einzige Abhängigkeit überhaupt — und sie ist **dev-only**: sie
-wird ausschließlich für die UI-Tests in Node gebraucht und landet in keinem
-Browser-Bundle. Nachprüfbar:
+`jsdom` ist die einzige npm-Abhängigkeit überhaupt — und sie ist **dev-only**:
+sie wird ausschließlich für die UI-Tests in Node gebraucht und landet in keinem
+Browser-Bundle.
+
+Dazu kommt **ein** Fremdcode im Browser-Pfad: `fflate` (MIT, 95 kB) liegt als
+kopierte Datei in `mastering/vendor/fflate.js` samt `fflate.LICENSE`. Bewusste
+Entscheidung — begründet in Abschnitt 10.1. Nachprüfbar:
 
 ```bash
 grep -rn "import .* from '" js/ mastering/js/ | grep -v "from '\./"
@@ -274,15 +278,35 @@ Lizenz und Bundle-Größe wurden gegen das npm-Register geprüft, nicht geschät
 
 | Projekt | Lizenz | Größe | Was es bringt | Aufwand |
 | --- | --- | --- | --- | --- |
-| **`fflate`** 0.8.4 | MIT | 816 kB (≈ 8 kB im Bundle) | Projektdateien komprimiert speichern/teilen — macht die ohnehin große `.mastering.json` deutlich kleiner | klein |
+| **`fflate`** 0.8.4 | MIT | 816 kB (≈ 8 kB im Bundle) | Projektdateien komprimiert speichern — macht die `.mastering.json.gz` deutlich kleiner | ✅ **umgesetzt** (siehe unten) |
 | **`idb-keyval`** 6.3.0 | Apache-2.0 | 55 kB | Ersatz für den handgeschriebenen IndexedDB-Wrapper (`storage.js`, 196 Z.) | klein, aber **kein Gewinn**: der eigene Wrapper ist getestet und kann mehr (Audio-Einbettung, Quota) |
 | **Notensatz via `vexflow`** 5.11.0 | MIT | 5,5 MB | Notenbild zu importierten MIDI-Spuren — didaktisch stark | mittel, Bundle-Gewicht hoch |
 
-**Ehrliche Einschätzung:** Von diesen dreien ist nur `fflate` ein klarer
-Gewinn. `idb-keyval` würde eine getestete Eigenlösung durch eine fremde
-ersetzen, ohne etwas zu können, was fehlt. `vexflow` ist ein schönes Feature
-für den Synth, aber 5,5 MB für ein Notenbild sind in einer Offline-App schwer
-zu rechtfertigen.
+**Ehrliche Einschätzung:** Von diesen dreien war nur `fflate` ein klarer
+Gewinn — und ist jetzt eingebaut. `idb-keyval` würde eine getestete Eigenlösung
+durch eine fremde ersetzen, ohne etwas zu können, was fehlt. `vexflow` ist ein
+schönes Feature für den Synth, aber 5,5 MB für ein Notenbild sind in einer
+Offline-App schwer zu rechtfertigen.
+
+### fflate: was eingebaut wurde und warum als Vendor-Datei
+
+| Punkt | Entscheidung |
+| --- | --- |
+| Lizenz | MIT — `mastering/vendor/fflate.LICENSE` liegt daneben |
+| Einbindung | **Kopie** in `mastering/vendor/fflate.js`, kein npm-Import |
+| Grund | Die App hat keinen Build-Schritt. Ein `import 'fflate'` würde im Browser scheitern (nackter Modul-Spezifizierer). Eine Kopie mit Lizenzdatei ist der einfachste Weg, der offline und ohne Bundler funktioniert |
+| Umfang | 95 kB, davon wird nur `gzipSync`/`gunzipSync` genutzt |
+| Gemessene Wirkung | Projektdatei mit 2 Mastern und 5 Analysen: **24,6 kB → 3,9 kB (84 % kleiner)** |
+
+**Format der Projektdatei:** gzip-komprimiertes JSON (`.mastering.json.gz`),
+kein ZIP. Gründe: `gunzipSync` erkennt das Format an den ersten Bytes (ehrliche
+Fehlermeldung bei falscher Datei), kein Container-Overhead, und ein Nutzer kann
+die Datei mit `gunzip` direkt lesen. Unkomprimiertes JSON wird weiterhin
+gelesen — ältere Backups bleiben gültig.
+
+**Determinismus:** Der gzip-Header wird mit `mtime: 0` geschrieben. Zwei
+Exporte desselben Projekts ergeben damit **byte-identische** Dateien — sonst
+steckte ein Zeitstempel im Header und jeder Export wäre anders.
 
 ### 10.2 Geprüft und verworfen — mit Grund
 
@@ -341,4 +365,4 @@ speichert keine Audiodaten. Kein Score, keine Abzeichen, kein Timer.
 | Mikrofonaufnahme | `extendable-media-recorder` (MIT) | Eigener Recorder liefert direkt PCM — kein Bedarf |
 | Notensatz | `vexflow` (MIT) | Feature fehlt, Bundle-Gewicht spricht dagegen |
 | Effekt-Reverb | `tone` (MIT) | Eigener Convolver mit erzeugtem IR wäre ~80 Zeilen; bisher nicht nötig |
-| Kompression beim Speichern | `fflate` (MIT) | **Sinnvollster nächster Schritt** (siehe 10.1) |
+| Kompression beim Speichern | `fflate` (MIT) | ✅ **umgesetzt** — `.mastering.json.gz`, 84 % kleiner |

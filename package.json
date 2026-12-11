@@ -14,6 +14,7 @@
     "test:all": "node tests/run.mjs && node mastering/tests/run.mjs"
   },
   "devDependencies": {
+    "fflate": "^0.8.4",
     "jsdom": "^24.1.3"
   },
   "type": "module"

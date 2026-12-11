@@ -15,6 +15,7 @@ const suites = [
   './decision.test.mjs',
   './music.test.mjs',
   './export.test.mjs',
+  './backup.test.mjs',
   './tutorial.test.mjs',
   './fixtures.test.mjs',
 ];
