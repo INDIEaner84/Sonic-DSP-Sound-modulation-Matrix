@@ -1884,12 +1884,26 @@ const loopView = createLoopView({
   toast,
   onCreateTracks: (loopTracks) => {
     const defs = loopTracks.map((t) => ({
+      /* `key` ist der Bereichs-Schlüssel im Projekt (`areaId`), `loopTrackId`
+       * der Schlüssel, den die Loop Station zum Nachschlagen benutzt. Beide
+       * werden gebraucht: das Projekt speichert `loop:lt…`, die Wiedergabe
+       * fragt aber `engineTrack("lt…")` ab. Vorher lieferte `ensureAreaTracks`
+       * nur die Map unter `loop:lt…`, sodass jedes Nachschlagen `null` ergab —
+       * die Wiedergabe plante dann keinen einzigen Ton (stumm). */
       key: `loop:${t.id}`,
+      alias: t.id,
       name: t.name,
       instrument: t.instrument,
       patchName: t.patchName,
     }));
-    return ensureAreaTracks(defs);
+    const result = ensureAreaTracks(defs);
+    if (result.ok) {
+      /* Dieselbe Spur zusätzlich unter dem Loop-Schlüssel anbieten. */
+      for (const def of defs) {
+        if (def.alias && result.map[def.key]) result.map[def.alias] = result.map[def.key];
+      }
+    }
+    return result;
   },
   onExportProject: (exported) => {
     /* Als Projekt-JSON herunterladen — dasselbe Format wie „Projekt speichern",

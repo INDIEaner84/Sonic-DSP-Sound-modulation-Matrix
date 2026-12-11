@@ -156,8 +156,8 @@ Absturz.
 ### 3.1 Zahlen (gemessen, nicht geschätzt)
 
 ```
-node tests/run.mjs            489/489   (ohne jsdom-UI-Tests)
-node tests/run.mjs --ui       521/521   (mit UI-Tests)
+node tests/run.mjs            494/494   (ohne jsdom-UI-Tests)
+node tests/run.mjs --ui       525/525   (mit UI-Tests)
 node mastering/tests/run.mjs  223/223   (unverändert)
 ```
 
@@ -170,15 +170,15 @@ Verteilung (gezählt aus dem Lauf, nicht geschätzt):
 | rhythm | 34 | reine Logik (neu: Polyrhythmik, Längen) |
 | scoring | 26 | reine Logik |
 | game | 58 | reine Logik (neu: Oktavlage, Speed, Wiederholung) |
-| learning | 46 | reine Logik |
-| loopstation | 34 | reine Logik (neu: Wiedergabe-Planung) |
+| learning | 49 | reine Logik |
+| loopstation | 34 | reine Logik (Wiedergabe-Planung) |
 | improvisation | 30 | reine Logik |
 | solo-capture | 9 | reine Logik (Bus + MediaRecorder-Attrappe) |
-| areas | 51 | jsdom, alle sechs Bereiche |
+| areas | 53 | jsdom, alle sechs Bereiche |
 | übrige Bestands-Suiten (PLAY, Audio, WAV, SF2 …) | 206 | unverändert |
 
-Die `areas`-Suiten laufen nur mit `--ui` (jsdom). Ohne jsdom: **490**, mit
-jsdom: **521**. Beide Zahlen zweimal hintereinander reproduziert.
+Die `areas`-Suiten laufen nur mit `--ui` (jsdom). Ohne jsdom: **494**, mit
+jsdom: **525**. Beide Zahlen zweimal hintereinander reproduziert.
 
 ### 3.2 Pflicht-Testbereiche aus §9 des Auftrags
 

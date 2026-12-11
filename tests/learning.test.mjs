@@ -381,3 +381,49 @@ test('Komposition: viele Wiederholungen ergeben einen Hinweis', () => {
   eq(r.repeats, 3);
   assert(r.suggestions.some((s) => /Bewege/.test(s)), r.suggestions.join(' | '));
 });
+
+/* ------------------------------------- Gehärtete Fortschritts-Einlesung
+ *
+ * Beim Import einer fremden oder manipulierten Fortschrittsdatei wurden
+ * vorher ganze Einträge übernommen (`...entry`). Ein `attempts: "viele"`
+ * oder ein `recent`-Array mit Text landete damit ungeprüft im Lernstand und
+ * verfälschte jede spätere Auswertung.
+ */
+
+test('Lernstand: fremde Feldtypen werden abgewiesen, nicht übernommen', () => {
+  const text = JSON.stringify({
+    version: 1,
+    level: 3,
+    levels: {
+      keys: { attempts: 'viele', recent: ['x', 1, 2, 3], best: 'hoch' },
+      melody: { attempts: 7, recent: [0.5, 0.25], best: 0.7 },
+    },
+  });
+  const { progress } = parseProgress(text);
+  eq(progress.levels.keys.attempts, 0, 'attempts muss eine Zahl bleiben');
+  eq(progress.levels.keys.best, 0, 'best muss eine Zahl bleiben');
+  eq(progress.levels.keys.recent, [1, 2, 3], 'nur Zahlen im Fenster');
+  eq(progress.levels.melody.attempts, 7, 'gültige Werte bleiben erhalten');
+  eq(progress.level, 3);
+});
+
+test('Lernstand: unbekannte Version wird additiv gelesen, nicht blind übernommen', () => {
+  const { progress, errors } = parseProgress(JSON.stringify({
+    version: 99,
+    level: 2,
+    levels: { keys: { attempts: 4, recent: [1], best: 0.5 } },
+  }));
+  eq(progress.version, PROGRESS_VERSION, 'Version bleibt bei der bekannten');
+  eq(progress.levels.keys.attempts, 4, 'Daten gehen nicht verloren');
+  eq(progress.level, 2);
+  assert(errors.length > 0, 'Hinweis auf fremde Version fehlt');
+  assert(/99/.test(errors[0]), `Hinweis nennt die Version nicht: ${errors[0]}`);
+});
+
+test('Lernstand: kaputte Datei beginnt neu, ohne zu werfen', () => {
+  for (const bad of ['', '{', 'null', '[]']) {
+    const r = parseProgress(bad);
+    eq(r.progress.level, 1);
+    assert(r.progress.levels.keys, 'Struktur fehlt');
+  }
+});

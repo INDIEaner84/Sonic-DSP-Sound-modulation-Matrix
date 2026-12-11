@@ -11,7 +11,8 @@
     "test": "node tests/run.mjs",
     "test:ui": "node tests/run.mjs --ui",
     "test:mastering": "node mastering/tests/run.mjs",
-    "test:all": "node tests/run.mjs && node mastering/tests/run.mjs"
+    "test:all": "node tests/run.mjs && node mastering/tests/run.mjs",
+    "smoke:http": "node tools/smoke-http.mjs"
   },
   "devDependencies": {
     "fflate": "^0.8.4",

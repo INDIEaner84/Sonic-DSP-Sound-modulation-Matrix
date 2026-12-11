@@ -944,6 +944,40 @@ if (!JSDOM) {
 
   console.error = origError;
 
+  test('Loop: Engine-Spuren sind unter dem Loop-Schlüssel auffindbar', async () => {
+    /* Der Fehler, den dieser Test festhält: `onCreateTracks` legte die Map
+     * unter `loop:<id>` an, die Wiedergabe fragte aber `<id>` ab. Das
+     * Nachschlagen ergab `null`, jeder Ton wurde übersprungen — die Loop
+     * Wiedergabe war **stumm**, und kein bestehender Test hat es gemerkt,
+     * weil alle nur die Planung, nicht das Nachschlagen prüften. */
+    views.go('loop');
+    await wait(60);
+    advance(0);
+    click($('loopPlayBtn'));
+    await wait(60);
+
+    const station = mod.loopView.state.station;
+    assert(station.tracks.length > 0, 'keine Loop-Spuren');
+    for (const t of station.tracks) {
+      const mapped = mod.loopView.state.engineTrack(t.id);
+      assert(mapped, `Loop-Spur ${t.id} hat keine Engine-Spur (Wiedergabe wäre stumm)`);
+      assert(typeof mapped === 'string', `Engine-Spur für ${t.id} ist keine ID`);
+    }
+
+    /* Beide Schlüssel müssen auf dieselbe Spur zeigen: das Projekt speichert
+     * unter `loop:<id>` (areaId), die Wiedergabe fragt `<id>` ab. Genau diese
+     * Doppelung fehlte — deshalb war die Wiedergabe stumm. */
+    const first = station.tracks[0];
+    eq(mod.loopView.state.engineTrack(`loop:${first.id}`),
+      mod.loopView.state.engineTrack(first.id),
+      'Präfix- und Loop-Schlüssel müssen auf dieselbe Engine-Spur zeigen');
+
+    click($('loopPlayBtn'));
+    await wait(40);
+    views.go('play');
+    await wait(20);
+  });
+
   test('Loop: Count-in ist hörbar, nicht nur Text', async () => {
     views.go('loop');
     await wait(40);

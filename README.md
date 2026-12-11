@@ -295,9 +295,9 @@ die Note-Logik — dadurch bleiben geplante Releases konsistent.
 ## Tests
 
 ```bash
-npm test           # 490 Tests: Logik (Theorie, Melodie, Rhythmus, Wertung,
+npm test           # 494 Tests: Logik (Theorie, Melodie, Rhythmus, Wertung,
                    # Spiel, Lernen, Loop Station, Improvisation, Solo-Mitschnitt)
-npm run test:ui    # zusätzlich jsdom-Integrationstests (521 gesamt)
+npm run test:ui    # zusätzlich jsdom-Integrationstests (525 gesamt)
 npm run test:mastering
 ```
 

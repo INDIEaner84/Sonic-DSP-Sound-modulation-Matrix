@@ -240,21 +240,43 @@ export function parseProgress(text) {
     const levels = { ...base.levels };
     for (const [id, entry] of Object.entries(raw.levels)) {
       if (!levels[id]) continue;
+      /* Nur bekannte Felder übernehmen. Vorher wurde der ganze Eintrag
+       * gespreadet — ein fremdes `recent`-Array mit Nicht-Zahlen oder ein
+       * `attempts: "viele"` landete damit ungeprüft im Fortschritt und
+       * verfälschte später jede Auswertung. */
+      if (!entry || typeof entry !== 'object') continue;
       levels[id] = {
         ...levels[id],
-        ...entry,
-        recent: Array.isArray(entry.recent) ? entry.recent.slice(-WINDOW) : [],
+        attempts: Number.isFinite(Number(entry.attempts)) ? Math.max(0, Number(entry.attempts)) : levels[id].attempts,
+        recent: Array.isArray(entry.recent)
+          ? entry.recent.filter((r) => Number.isFinite(Number(r))).slice(-WINDOW).map(Number)
+          : [],
+        best: Number.isFinite(Number(entry.best)) ? Number(entry.best) : levels[id].best,
+        /* Freischaltung und Abschluss sind Wahrheitswerte und werden als
+         * solche gelesen — vorher kamen sie per Spread ungeprüft durch. */
+        unlocked: entry.unlocked === undefined ? levels[id].unlocked : !!entry.unlocked,
+        completed: !!entry.completed,
       };
     }
+    /* Unbekannte Versionen: nicht blind übernehmen. Eine höhere Version kann
+     * Felder enthalten, die diese Fassung nicht kennt — sie würde sie
+     * mitschleppen und beim nächsten Speichern wieder schreiben. Deshalb
+     * bleibt die Version auf der bekannten, und die Daten werden additiv
+     * gelesen. */
+    /* Kein `version`-Feld = Altbestand vor der Versionierung: unbedenklich,
+     * die Form ist dieselbe. Nur eine **abweichende** Version ist ein Hinweis. */
+    const hasVersion = raw.version != null;
+    const versionOk = !hasVersion || Number(raw.version) === PROGRESS_VERSION;
     return {
       progress: {
         ...base,
-        ...raw,
+        ...(versionOk ? raw : {}),
+        version: PROGRESS_VERSION,
         levels,
         level: Math.max(1, Math.min(LEVELS.length, Number(raw.level) || 1)),
         difficulty: clampDifficulty(raw.difficulty),
       },
-      errors: [],
+      errors: versionOk ? [] : [`Fortschritt aus anderer Version (${raw.version}) — additiv übernommen.`],
     };
   } catch (err) {
     return { progress: createProgress(), errors: [`Fortschritt nicht lesbar: ${err.message}`] };
