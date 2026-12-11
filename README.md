@@ -159,30 +159,6 @@ Pads lassen sich mit der Maus, der Rechner-Tastatur und über MIDI spielen; im A
 landen Pad-Schläge als Noten im Loop der aktiven Spur. Ist die aktive Spur eine Drum-Spur,
 spielt die Rechner-Tastatur (`A S D F …`) direkt die Pads statt Tonhöhen.
 
-### LAYA — Layer Decisions (welche Information darf weg?)
-
-Über dem Rack sitzt die **LAYA**-Leiste. Sie entscheidet fortlaufend, welche
-Panels im fokussierten Aufmerksamkeits-Intervall offen sind, welche nur als
-Kopfzeile bleiben und welche ausgeblendet werden — mit Begründung und immer
-umkehrbar. Die Regel liegt als reine Funktion in `js/laya.js`
-(Konzept: `docs/PLAN-LAYA.md`).
-
-| Element | Wirkung |
-| --- | --- |
-| **AUTO** | die Schicht mit dem höchsten Gewicht gewinnt (Audio aus → Klang, Aufnahme → Zeit, Drums → Spiel) |
-| **SOUND · ZEIT · SONG · SPIEL · SETUP** | Schicht fest im Fokus; nur sie wird aufgefüllt |
-| **ALL** | alles sichtbar (hebt jede Ausblendung auf) |
-| **DICHTE 1 · 2 · 3** | wie viele Panels offen sein dürfen (4 · 7 · 11; Essentials extra) |
-| **AUTO (Häkchen)** | automatisches Umschalten der Schicht bei Benutzung an/aus |
-| Zusammenfassung | Text wie „ZEIT im Fokus · Aufnahme · 3 ausgeblendet“; Klick zeigt, was weg ist |
-| Tasten `1` `2` `3` / `0` / `Shift+0` | Dichte / ALL / AUTO |
-
-**Was nie verschwindet:** Spuren, Tastatur und die Projektleiste mit
-Speichern/Laden/Export. Panels mit Inhalt (gefüllte Matrix, Noten im Clip,
-geladene Bank, verbundenes MIDI) werden höchstens eingeklappt, nie ausgeblendet.
-Ein Klick auf ein eingeklapptes Panel öffnet es und setzt die Schicht. Die Wahl
-liegt im Projekt (Schema v7) und damit im JSON und im Autosave.
-
 ### Status-Panel (Browser-Abnahme)
 
 Zeigt live: Audio-Zustand und Samplerate, Projekt (Schema-Version, Spuren, Noten), MIDI
@@ -279,17 +255,6 @@ Die Tests laufen ohne Framework (`node:test`-frei, eigener Mini-Runner in
 gebraucht. Geprüft werden u. a. JSON-Roundtrip mit Idempotenz, MIDI-Roundtrip inklusive
 Running Status/SysEx/VLQ, Voice-Stealing, Scheduler-Fenster, Quantize/Swing und der
 komplette UI-Fluss (Spur anlegen, umbenennen, aufnehmen, exportieren, importieren).
-
-## LAYA in Kurzform
-
-```
-Fakten + Aufmerksamkeits-Spur + Zeit  →  decideLaya()  →  visible | compact | hidden
-```
-
-13 Regeltests (`tests/laya.test.mjs`) prüfen die Grundsätze: Essentials bleiben,
-Benutztes bleibt 20 s offen, Inhalt wird nie ganz ausgeblendet, jede Ausblendung
-hat eine Begründung, `ALL` ist die Rücknahme, gleiche Eingabe ergibt gleiches
-Bild. Zwei jsdom-Tests prüfen die Verdrahtung in der Oberfläche.
 
 ## Roadmap
 

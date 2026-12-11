@@ -84,28 +84,10 @@
         </div>
       </section>
 
-      <!-- ------------------------------------------------------- LAYA-Leiste -->
-      <section class="laya" id="laya" aria-label="LAYER Decisions">
-        <div class="laya-head">
-          <span class="laya-brand" title="Layer Decisions — welche Schicht Aufmerksamkeit bekommt">LAYA</span>
-          <span class="laya-summary" id="layaSummary">SOUND im Fokus</span>
-        </div>
-        <div class="laya-modes" id="layaModes" role="group" aria-label="Schicht wählen"></div>
-        <div class="laya-level" role="group" aria-label="Dichte">
-          <span class="laya-level-label">DICHTE</span>
-          <div id="layaLevel"></div>
-        </div>
-        <label class="laya-auto">
-          <input type="checkbox" id="layaAuto" checked />
-          <span>AUTO</span>
-        </label>
-        <span class="laya-count" id="layaCount">–</span>
-      </section>
-
-      <main class="rack" data-laya-mode="auto" data-laya-level="2">
+      <main class="rack">
         <!-- ---------------------------------------------------------- links -->
         <div class="col">
-          <section class="panel" data-laya="osc">
+          <section class="panel">
             <div class="panel-head">
               <h2>Oscillators</h2>
               <span class="tag">2 × VOICE</span>
@@ -128,7 +110,7 @@
             </div>
           </section>
 
-          <section class="panel" data-laya="lfo">
+          <section class="panel">
             <div class="panel-head">
               <h2>LFO</h2>
               <span class="tag">MOD SOURCES</span>
@@ -157,7 +139,7 @@
             </div>
           </section>
 
-          <section class="panel" data-laya="play">
+          <section class="panel">
             <div class="panel-head">
               <h2>Performance</h2>
               <span class="tag">PLAY</span>
@@ -178,7 +160,7 @@
 
         <!-- --------------------------------------------------------- mitte -->
         <div class="col col-mid">
-          <section class="panel panel-tracks" data-laya="tracks">
+          <section class="panel panel-tracks">
             <div class="panel-head">
               <h2>Tracks</h2>
               <div class="panel-actions">
@@ -187,7 +169,7 @@
               </div>
             </div>
             <div class="panel-body">
-              <div class="scene-bar" data-laya="scenes">
+              <div class="scene-bar">
                 <span class="scene-label">SZENE</span>
                 <div id="sceneChips" class="scene-chips"></div>
                 <button class="btn ghost scene-add" id="addSceneBtn" type="button" title="Neue Szene anlegen">+</button>
@@ -206,7 +188,7 @@
                 />
               </div>
               <div id="tracks"></div>
-              <div class="fx-strip" data-laya="fx">
+              <div class="fx-strip">
                 <div class="fx-head">
                   <h3>FX</h3>
                   <span class="fx-hint">Sends pro Spur: DLY / REV</span>
@@ -219,7 +201,7 @@
                   <div id="fxKnobs" class="fx-knobs"></div>
                 </div>
               </div>
-              <div class="project-bar" data-laya="project">
+              <div class="project-bar">
                 <input
                   id="projectName"
                   class="proj-name"
@@ -253,7 +235,7 @@
             </div>
           </section>
 
-          <section class="panel panel-matrix" data-laya="matrix">
+          <section class="panel panel-matrix">
             <div class="panel-head">
               <h2>Modulation Matrix</h2>
               <div class="panel-actions">
@@ -271,7 +253,7 @@
             </div>
           </section>
 
-          <section class="panel" data-laya="output">
+          <section class="panel">
             <div class="panel-head">
               <h2>Output</h2>
               <span class="tag">SCOPE / METER</span>
@@ -289,7 +271,7 @@
 
         <!-- -------------------------------------------------------- rechts -->
         <div class="col">
-          <section class="panel" data-laya="filter">
+          <section class="panel">
             <div class="panel-head">
               <h2>Filter</h2>
               <span class="tag">24 dB</span>
@@ -303,7 +285,7 @@
             </div>
           </section>
 
-          <section class="panel" data-laya="ampEnv">
+          <section class="panel">
             <div class="panel-head">
               <h2>Amp Envelope</h2>
               <span class="tag">ENV 1</span>
@@ -313,7 +295,7 @@
             </div>
           </section>
 
-          <section class="panel" data-laya="modEnv">
+          <section class="panel">
             <div class="panel-head">
               <h2>Mod Envelope</h2>
               <span class="tag">ENV 2</span>
@@ -323,7 +305,7 @@
             </div>
           </section>
 
-          <section class="panel panel-pads" data-laya="pads">
+          <section class="panel panel-pads">
             <div class="panel-head">
               <h2>Pads</h2>
               <span class="tag" id="padTag">DRUMS</span>
@@ -337,7 +319,7 @@
             </div>
           </section>
 
-          <section class="panel panel-sf2" data-laya="sf2">
+          <section class="panel panel-sf2">
             <div class="panel-head">
               <h2>SF2</h2>
               <span class="tag" id="sf2Tag">KEINE DATEI</span>
@@ -359,7 +341,7 @@
             </div>
           </section>
 
-          <section class="panel panel-midi" data-laya="midi">
+          <section class="panel panel-midi">
             <div class="panel-head">
               <h2>MIDI In</h2>
               <div class="panel-actions">
@@ -386,7 +368,7 @@
             </div>
           </section>
 
-          <section class="panel panel-diag" data-laya="diag">
+          <section class="panel panel-diag">
             <div class="panel-head">
               <h2>Status</h2>
               <span class="tag" id="diagTag">SYSTEM</span>
@@ -400,11 +382,11 @@
       </main>
 
       <footer class="keybed">
-        <div class="clip-strip" data-laya="clip">
+        <div class="clip-strip">
           <canvas id="clipCanvas" aria-label="Loop-Inhalt"></canvas>
           <span class="clip-badge" id="clipBadge">Loop 4 Bars · leer</span>
         </div>
-        <div class="keybed-row" data-laya="keys">
+        <div class="keybed-row">
           <div class="keybed-side">
             <div class="octave">
               <button class="btn oct" id="octDown" type="button" aria-label="Oktave tiefer">−</button>

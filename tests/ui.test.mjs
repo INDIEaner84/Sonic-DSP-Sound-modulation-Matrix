@@ -10,7 +10,6 @@ import { FakeAudioContext, stopTimer } from './support/fake-audio.mjs';
 import { STORAGE_KEY, DELAY_DIVISIONS, delaySeconds, PROJECT_VERSION, INSTRUMENTS } from '../js/project.js';
 import { PRESETS } from '../js/state.js';
 import { buildSf2 } from './support/sf2-fixture.mjs';
-import { decideLaya, PANELS } from '../js/laya.js';
 
 setFile('ui');
 
@@ -101,7 +100,7 @@ if (!JSDOM) {
     eq(q('#fxKnobs .knob').length, 4);
     eq(q('.mx-cell').length, 48);
     eq(q('.key').length, 24);
-    eq(q('.seg').length, 8); // 7 Rack-Segmente + LAYA-Dichte
+    eq(q('.seg').length, 7);
     eq(q('.track-row').length, 1);
     eq(doc.getElementById('projectName').value, project.name);
     eq(doc.getElementById('trackTag').textContent, '1 / 8');
@@ -558,103 +557,6 @@ if (!JSDOM) {
     assert(text.includes('nicht unterstützt') || text.includes('AUDIO STARTEN'), 'Toast: ' + text);
     eq(doc.getElementById('bounceBtn').disabled, false);
     assert(doc.getElementById('bounceLoops').options.length >= 2);
-  });
-
-  /* ------------------------------------------------------------------ LAYA */
-
-  test('LAYAVerdrahtung: Regler legen die Schicht fest und blenden Panels aus', async () => {
-    /* Vorherige Tests haben über AUTO die Schicht gewechselt — hier bewusst starten. */
-    doc.querySelector('.laya-mode[data-mode="auto"]').click();
-    await wait(10);
-    const states = () => {
-      const out = {};
-      for (const el of q('[data-laya]')) out[el.dataset.laya] = el.dataset.layaState;
-      return out;
-    };
-
-    eq(project.laya.mode, 'auto');
-    eq(doc.querySelectorAll('#layaModes .laya-mode').length, 7, 'AUTO + 5 Schichten + ALL');
-    assert(doc.getElementById('layaSummary').textContent.length > 0, 'Zusammenfassung fehlt');
-    assert(doc.getElementById('layaCount').textContent.includes('sichtbar'));
-
-    /* AUTO: Teile der Oberfläche sind weg, die Tastatur nie. */
-    const autoStates = states();
-    eq(Object.keys(autoStates).length, PANELS.length, 'jedes Panel ist verdrahtet');
-    eq(autoStates.keys, 'visible', 'Tastatur bleibt immer sichtbar');
-    eq(autoStates.tracks, 'visible', 'Spuren bleiben immer sichtbar');
-    assert(Object.values(autoStates).includes('hidden'), 'AUTO blendet etwas aus');
-
-    /* Modus SOUND: Filter/Sound im Kern, Pads und Status weg. */
-    doc.querySelector('.laya-mode[data-mode="sound"]').click();
-    await wait(10);
-    eq(project.laya.mode, 'sound');
-    const soundStates = states();
-    assert(soundStates.filter !== 'hidden', 'Filter gehört zu SOUND');
-    eq(soundStates.diag, 'hidden', 'Status gehört zu SETUP und ist weg');
-
-    /* ALL holt alles zurück. */
-    doc.querySelector('.laya-mode[data-mode="all"]').click();
-    await wait(10);
-    eq(project.laya.mode, 'all');
-    for (const [id, state] of Object.entries(states())) {
-      assert(state !== 'hidden', `${id} muss in ALL sichtbar sein`);
-    }
-
-    /* Dichtesegment und Automatik schreiben ins Projekt. */
-    doc.querySelector('#layaLevel .seg-btn[title="1"]').click();
-    await wait(10);
-    eq(project.laya.level, 1);
-    const auto = doc.getElementById('layaAuto');
-    auto.checked = false;
-    auto.dispatchEvent(new window.Event('change', { bubbles: true }));
-    await wait(10);
-    eq(project.laya.autoSwitch, false);
-    auto.checked = true;
-    auto.dispatchEvent(new window.Event('change', { bubbles: true }));
-    await wait(10);
-
-    /* Tastatur 0 = ALL, Shift+0 = AUTO. */
-    doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: '0', bubbles: true }));
-    await wait(10);
-    eq(project.laya.mode, 'all');
-    doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: '0', shiftKey: true, bubbles: true }));
-    await wait(10);
-    eq(project.laya.mode, 'auto');
-
-    await wait(800);
-    const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY));
-    eq(saved.laya.mode, 'auto');
-    eq(saved.version, PROJECT_VERSION);
-    eq(errors, []);
-  });
-
-  test('LAYABerührung hält ein Panel offen und AUTO folgt der Schicht', async () => {
-    project.laya.mode = 'auto';
-    project.laya.level = 1;
-    /* Ein Panel ohne Inhalt (die Bank aus dem SF2-Test hält „sf2" bewusst offen). */
-    const panel = doc.querySelector('[data-laya="diag"]');
-    eq(panel.dataset.layaState, 'hidden', 'Status ist bei Dichte 1 im Hintergrund');
-    panel.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }));
-    await wait(10);
-    eq(panel.dataset.layaState, 'visible', 'berührtes Panel bleibt offen');
-    eq(panel.dataset.layaReason, 'zuletzt benutzt');
-    eq(project.laya.mode, 'setup', 'AUTO schaltet auf die Schicht des Panels');
-
-    const midiPanel = doc.querySelector('[data-laya="midi"]');
-    midiPanel.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }));
-    await wait(10);
-    const expected = decideLaya({
-      mode: 'setup',
-      level: 1,
-      now: Date.now(),
-      facts: { audio: !!engine.ctx, instrument: project.tracks[0].instrument },
-    });
-    assert(expected.visible.includes('midi'), 'MIDI ist im SETUP-Fokus offen');
-    eq(midiPanel.dataset.layaState, 'visible');
-
-    project.laya.mode = 'auto';
-    project.laya.level = 2;
-    eq(errors, []);
   });
 
   test('Transport, Scope und Loop-Leiste laufen ohne Fehler', async () => {
