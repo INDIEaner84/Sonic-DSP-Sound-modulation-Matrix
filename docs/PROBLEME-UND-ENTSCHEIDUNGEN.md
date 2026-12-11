@@ -714,10 +714,21 @@ Statuswerte: `gelöst` · `offen` · `in Bearbeitung` · `blockiert`
 | Feld | Inhalt |
 | --- | --- |
 | **Bereich** | Git, Doku, Ledger |
-| **Sachverhalt** | Working Tree nach Abschlussprüfung sauber, Branch gepusht, kein PR vorhanden. Branch ist **8 Commits vor `main`**, keine Konflikte (`git merge-tree`: 0 Marker). Tests: **494** Logik, **525** mit UI, **223** Mastering. |
+| **Sachverhalt** | Working Tree sauber, Branch gepusht (`5e94efa`). Branch ist **9 Commits vor `main`**, keine Konflikte (`git merge-tree`: 0 Marker), Diff 94 Dateien / ~30 000 Zeilen. **PR #2** angelegt (Basis `main`), Status OPEN, `mergeable: MERGEABLE`, **ohne CI-Prüfläufe** (`no checks reported`). Tests: **494** Logik, **525** mit UI, **223** Mastering; `npm run smoke:http` bestanden. |
 | **Auswirkung** | — |
 | **Status** | **gelöst** (Abschlussprüfung) |
-| **Nächste Maßnahme** | Merge nach `main` erfordert eine **gesonderte Freigabe**; sie liegt für diese Session nicht vor. Ein PR ist nicht erstellt. |
+| **Nächste Maßnahme** | **Merge nicht durchgeführt.** Zwei Gründe: (1) Branch-Protection für `main` war mit den vorhandenen Rechten nicht einsehbar (`gh api …/protection` → HTTP 403 „Resource not accessible by integration"), ein Merge wäre Improvisation; (2) es gibt keine Freigabe für diese Session. Ohne CI-Prüfläufe im Repo ist der einzige Nachweis der lokale Testlauf. Ein Merge sollte erst nach einem Hördurchlauf im Browser (M-12) erfolgen. |
+
+## M-16 — Keine CI-Prüfläufe im Repository
+
+| Feld | Inhalt |
+| --- | --- |
+| **Bereich** | Repository-Konfiguration (`.github/workflows`) |
+| **Sachverhalt** | `gh pr checks 2` meldet „no checks reported". Es gibt keine GitHub-Actions-Workflow-Datei; alle Tests laufen nur lokal. |
+| **Ursache** | Das Repo ist bewusst ohne Build-Tools und ohne CI aufgesetzt (offline-first, keine Abhängigkeiten). |
+| **Auswirkung** | Mittel für die Nachvollziehbarkeit — ein PR ist auf GitHub nicht „grün", weil dort nichts läuft. Reviewer müssen lokal testen. |
+| **Status** | **offen** |
+| **Nächste Maßnahme** | Ein Minimal-Workflow (`.github/workflows/test.yml`: `npm ci && npm test && npm run test:ui`) würde den Nachweis auf GitHub tragen. Nicht umgesetzt, weil das die Repo-Konfiguration ändert und nicht zum Auftrag gehörte. |
 
 ---
 
@@ -727,7 +738,7 @@ Statuswerte: `gelöst` · `offen` · `in Bearbeitung` · `blockiert`
 | --- | --- |
 | Behobene Fehler in der Abnahme | 9 (M-01…M-10, M-15) |
 | Davon erst in der Abschlussprüfung gefunden | **2** (M-09 Loop stumm, M-15 Datenintegrität) |
-| Bewusst offene Punkte | 3 (M-11 akzeptiert, M-12 blockiert, M-13 offen) |
+| Bewusst offene Punkte | 4 (M-11 akzeptiert, M-12 blockiert, M-13 offen, M-16 offen) |
 | Tests | 494 Logik · 525 mit jsdom · 223 Mastering |
 | Laufzeit-Abhängigkeiten | 0 (nur devDeps `jsdom`, `fflate`) |
 | Externe Netzaufrufe | 0 (verifiziert) |
