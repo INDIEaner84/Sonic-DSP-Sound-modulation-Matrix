@@ -24,7 +24,6 @@ import {
   clampMode,
   MODE_POINTS,
 } from './scoring.js';
- './theory.js';
 
 /** Oktaven für bis zu 8 Spieler. MIDI 36–47 (C2) … 96–107 (C7). */
 export const OCTAVE_RANGES = [
@@ -76,7 +75,7 @@ export const GAME_MODES = {
   rhythm: {
     id: 'rhythm',
     label: 'Rhythm Duel',
-    hint: 'Achte auf die Zeitpunkte – Timing zählt doppelt.',
+    hint: 'Achte auf die Zeitpunkte – Timing zählt hier stärker als die Tonhöhe.',
     listens: 2,
     showNotes: true,
   },
@@ -91,7 +90,7 @@ export const GAME_MODES = {
   callResponse: {
     id: 'callResponse',
     label: 'Call and Response',
-    hint: 'Der Call kommt, die Antwort spielst du – gleiche Töne, deine Oktave.',
+    hint: 'Der Call wird vorgespielt. Du spielst nur die Antwort – in deiner Oktave.',
     listens: 1,
     showNotes: false,
     alternating: true,
@@ -99,7 +98,7 @@ export const GAME_MODES = {
   team: {
     id: 'team',
     label: 'Team Challenge',
-    hint: 'Punkte werden geteilt – gemeinsam gegen die Aufgabe.',
+    hint: 'Die Melodie wird aufgeteilt: jeder spielt seinen Abschnitt, gewertet wird die Summe.',
     listens: 2,
     showNotes: true,
     team: true,
@@ -266,6 +265,9 @@ export function startRound(game, { seed } = {}) {
     listens: mode.listens,
     showNotes: mode.showNotes,
     melody: playable,
+    /** Nur die Antwort ist zu spielen (Call and Response). */
+    responseOnly: !!mode.alternating,
+    team: !!mode.team,
   };
   game.attempts = [];
   return game.roundPlan;
@@ -284,8 +286,31 @@ export function reverseMelody(melody) {
 }
 
 /**
+ * Call and Response: Was ist der Call, was die Antwort?
+ *
+ * Bei einer ungeraden Notenzahl ist die Mitte sauber: die erste Hälfte wird
+ * vorgespielt (Call), die zweite muss gespielt werden (Antwort). Bei gerader
+ * Zahl bekommt die Antwort einen Ton mehr, damit sie nicht kürzer ist als der
+ * Call — eine Antwort ohne Substanz wäre keine Übung.
+ */
+export function callResponseSplit(melody) {
+  const notes = melody && melody.notes ? melody.notes : [];
+  const n = notes.length;
+  if (n < 2) return { call: notes.slice(), response: [], splitIndex: n };
+  const callCount = Math.max(1, Math.floor(n / 2));
+  return {
+    call: notes.slice(0, callCount),
+    response: notes.slice(callCount),
+    splitIndex: callCount,
+  };
+}
+
+/**
  * Erwartete Noten für einen Spieler — transponiert in dessen Oktave.
  * Rückgabe: [{ midi, time }] mit `time` in Sekunden ab Start der Aufgabe.
+ *
+ * Im Modus Call and Response ist nur die **Antwort** zu spielen; der Call
+ * wurde vorgespielt. Das ist der ganze Unterschied zum Melody-Memory-Modus.
  */
 export function expectedForPlayer(game, playerId, { startTime = 0, slotSeconds = null } = {}) {
   const player = game.players.find((p) => p.id === playerId);
@@ -297,12 +322,58 @@ export function expectedForPlayer(game, playerId, { startTime = 0, slotSeconds =
   const targetLow = player.low + (game.rootPc % 12);
   const shiftOctaves = Math.round((targetLow - (melodyRoot - (melodyRoot % 12) + (game.rootPc % 12))) / 12);
 
-  return game.melody.notes.map((n) => ({
+  const mode = GAME_MODES[game.mode] || GAME_MODES.melodyMemory;
+  let notes = game.melody.notes;
+  let timeOffset = 0;
+  if (mode.team) {
+    /* Team Challenge: Die Melodie wird **aufgeteilt**. Jeder spielt seinen
+     * Abschnitt; erst alle Abschnitte zusammen ergeben die Aufgabe. Das ist
+     * der Unterschied zu „jeder spielt alles, die Punkte werden geteilt" —
+     * dort wäre es kein Teamspiel, sondern eine Strafe. */
+    const part = teamSection(game, player.id);
+    notes = part.notes;
+    timeOffset = part.offset;
+  } else if (mode.alternating) {
+    const split = callResponseSplit(game.melody);
+    notes = split.response;
+    /* Die Antwort beginnt, wenn der Call vorbei ist — sonst müsste der
+     * Spieler während des Vorspielens schon mitspielen. */
+    const first = notes.length ? notes[0].slot : 0;
+    timeOffset = first * slotSec;
+  }
+
+  return notes.map((n) => ({
     midi: n.midi + shiftOctaves * 12,
-    time: startTime + n.slot * slotSec,
+    time: startTime + n.slot * slotSec - timeOffset,
     dur: n.dur * slotSec,
     slot: n.slot,
   }));
+}
+
+/**
+ * Welchen Abschnitt der Melodie spielt ein Spieler im Team-Modus?
+ *
+ * Die Melodie wird in so viele Abschnitte geteilt, wie es Spieler gibt, und
+ * zwar in Sitzordnung. Jeder Abschnitt ist mindestens eine Note lang; der
+ * Rest verteilt sich auf die vorderen Plätze. `offset` ist die Zeit, die vor
+ * dem Abschnitt vergeht — die Wiedergabe startet erst dort.
+ *
+ * Absicht: Wer seinen Teil verpasst, hinterlässt eine Lücke. Das Team hört
+ * das — deshalb ist es ein gemeinsames Ergebnis und keine Einzelwertung.
+ */
+export function teamSection(game, playerId) {
+  const notes = game && game.melody ? game.melody.notes : [];
+  const players = game && game.players ? game.players : [];
+  const idx = players.findIndex((p) => p.id === playerId);
+  if (!notes.length || idx < 0) return { notes: [], offset: 0, from: 0, to: 0 };
+
+  const per = Math.max(1, Math.floor(notes.length / players.length));
+  const from = Math.min(notes.length, idx * per);
+  const to = idx === players.length - 1 ? notes.length : Math.min(notes.length, from + per);
+  const slice = notes.slice(from, to);
+  const slotSec = 60 / (game.roundPlan?.bpm || game.bpm) / 2;
+  const offset = slice.length ? slice[0].slot * slotSec : 0;
+  return { notes: slice, offset, from, to };
 }
 
 /**
@@ -487,7 +558,14 @@ export function finishGame(game) {
   if (!game) return null;
   game.phase = 'finished';
   const standings = standingsOf(game);
+  const mode = GAME_MODES[game.mode] || GAME_MODES.melodyMemory;
+  /* Im Team-Modus ist die interessante Zahl die Summe, nicht der Einzelne:
+   * ein Team gewinnt oder verliert zusammen. Die Einzelrangliste bleibt
+   * daneben stehen, damit man sieht, wer welchen Teil getragen hat. */
+  const teamTotal = mode.team ? standings.reduce((a, s) => a + s.points, 0) : null;
   return {
+    team: !!mode.team,
+    teamTotal,
     mode: game.modeLabel,
     rounds: game.round,
     difficulty: game.difficulty,

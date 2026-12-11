@@ -41,7 +41,16 @@ import {
 
 export const LEARN_STORAGE_KEY = 'sonicdsp.learn';
 
-export function createLearnView({ doc = document, engine, clock, views, toast = () => {}, getTrackId }) {
+export function createLearnView({
+  doc = document,
+  engine,
+  clock,
+  views,
+  toast = () => {},
+  getTrackId,
+  onDownload = null,
+  confirmReplace = null,
+}) {
   const $ = (id) => doc.getElementById(id);
 
   const state = {
@@ -87,6 +96,49 @@ export function createLearnView({ doc = document, engine, clock, views, toast = 
   }
 
   /* ---------------------------------------------------------------- Anzeige */
+
+  /* --------------------------------------------------- Lernstand als Datei */
+
+  /**
+   * Lernstand als JSON exportieren.
+   *
+   * Der Lernstand liegt im `localStorage` und ist damit an einen Browser
+   * gebunden. Ein Umzug auf ein anderes Gerät oder ein Browser-Reset würde ihn
+   * vernichten — deshalb gibt es denselben Weg wie beim Projekt: eine Datei.
+   */
+  function exportProgress() {
+    const data = JSON.parse(serializeProgress(state.progress));
+    data.exportedAt = new Date().toISOString();
+    if (onDownload) onDownload(data);
+    return data;
+  }
+
+  /**
+   * Lernstand aus einer Datei übernehmen.
+   *
+   * Bewusst **ersetzend nach Rückfrage**: ein Zusammenführen zweier Stände ist
+   * nicht eindeutig (welcher Versuch zählt?), und ein stilles Überschreiben
+   * wäre schlimmer. Der Aufrufer bestätigt vorher.
+   */
+  function importProgress(text) {
+    const parsed = parseProgress(text);
+    if (parsed.errors.length) return { ok: false, error: parsed.errors[0] };
+    const before = progressSummary(state.progress);
+    state.progress = { ...parsed.progress, updatedAt: new Date().toISOString() };
+    saveProgress();
+    renderProgress();
+    renderLevels();
+    renderDifficulty();
+    const after = progressSummary(state.progress);
+    if (state.keyboard) state.keyboard.setScale(state.rootPc, state.scaleId);
+    return {
+      ok: true,
+      before,
+      after,
+      summary: `Stufe ${after.level} · ${after.done}/${after.total} abgeschlossen · `
+        + `${after.xp} Übungspunkte (vorher ${before.xp})`,
+    };
+  }
 
   function renderProgress() {
     const s = progressSummary(state.progress);
@@ -496,6 +548,32 @@ export function createLearnView({ doc = document, engine, clock, views, toast = 
   $('learnListenBtn')?.addEventListener('click', listen);
   $('learnCheckBtn')?.addEventListener('click', check);
 
+  $('learnExportBtn')?.addEventListener('click', () => {
+    const data = exportProgress();
+    toast(`Lernstand gesichert (${data.totalXp || 0} Übungspunkte)`, 'ok');
+  });
+
+  $('learnImportBtn')?.addEventListener('click', () => {
+    $('learnFileInput')?.click();
+  });
+
+  $('learnFileInput')?.addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    const text = await file.text();
+    const ask = confirmReplace || (() => true);
+    if (!ask('Der aktuelle Lernstand wird ersetzt. Fortfahren?')) return;
+    const r = importProgress(text);
+    if (!r.ok) {
+      toast(`Lernstand nicht lesbar: ${r.error}`, 'err');
+      return;
+    }
+    toast(r.summary, 'ok');
+    const hint = $('learnDataHint');
+    if (hint) hint.textContent = r.summary;
+  });
+
   if (views) {
     views.register('learn', {
       onEnter: () => {
@@ -557,6 +635,8 @@ export function createLearnView({ doc = document, engine, clock, views, toast = 
       recordResult(levelId, accuracy);
     },
     scores: () => progressSummary(state.progress),
+    exportProgress,
+    importProgress,
     state,
   };
 }

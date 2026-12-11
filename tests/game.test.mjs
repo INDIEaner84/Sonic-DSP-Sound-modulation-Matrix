@@ -6,7 +6,7 @@ import {
   OCTAVE_RANGES, assignOctaves, GAME_MODES, GAME_MODE_IDS,
   createGame, currentPlayer, startRound, startTurn, beginAttempt, recordNote,
   finishAttempt, advanceTurn, standingsOf, finishGame, expectedForPlayer,
-  reverseMelody,
+  reverseMelody, callResponseSplit, teamSection,
 } from '../js/game.js';
 import { MODE_POINTS } from '../js/scoring.js';
 
@@ -442,4 +442,116 @@ test('Spiel: Hilfen senken die Punkte sichtbar', () => {
   assert(a.result.total < b.result.total,
     `mit Hilfe ${a.result.total}, ohne ${b.result.total}`);
   assert(a.result.breakdown.assistancePenalty < 0);
+});
+
+/* --------------------------------------------- Call and Response & Team */
+
+test('Call and Response: nur die Antwort ist zu spielen', () => {
+  const g = createGame({ players: 2, mode: 'callResponse', seed: 5, difficulty: 2 });
+  startRound(g);
+  const split = callResponseSplit(g.melody);
+  eq(split.call.length + split.response.length, g.melody.notes.length, 'Call + Antwort = Melodie');
+  assert(split.call.length >= 1 && split.response.length >= 1);
+  const exp = expectedForPlayer(g, g.players[0].id);
+  eq(exp.length, split.response.length, 'der Call wird nicht abgefragt');
+});
+
+test('Call and Response: die Antwort beginnt nach dem Call', () => {
+  const g = createGame({ players: 2, mode: 'callResponse', seed: 8, difficulty: 3 });
+  startRound(g);
+  const exp = expectedForPlayer(g, g.players[0].id);
+  assert(exp.length > 0);
+  assert(exp[0].time >= 0, `Antwort beginnt bei ${exp[0].time}`);
+  /* Die Töne müssen die der Antwort sein, nicht die des Calls. */
+  const split = callResponseSplit(g.melody);
+  eq(exp.map((n) => n.slot), split.response.map((n) => n.slot));
+});
+
+test('Call and Response: Melody Memory fragt dagegen alles ab', () => {
+  const g = createGame({ players: 2, mode: 'melodyMemory', seed: 5, difficulty: 2 });
+  startRound(g);
+  eq(expectedForPlayer(g, g.players[0].id).length, g.melody.notes.length);
+});
+
+test('Call and Response: geteilte Antwort bei ungerader Notenzahl', () => {
+  const split = callResponseSplit({ notes: [1, 2, 3, 4, 5].map((m) => ({ midi: 60 + m, slot: m })) });
+  eq(split.call.length, 2);
+  eq(split.response.length, 3, 'die Antwort bekommt den Rest');
+});
+
+test('Call and Response: zu kurze Melodie ergibt keine Ausnahme', () => {
+  eq(callResponseSplit({ notes: [] }).response.length, 0);
+  eq(callResponseSplit({ notes: [{ midi: 60, slot: 0 }] }).response.length, 0);
+  eq(callResponseSplit(null).response.length, 0);
+});
+
+test('Team: jeder Spieler bekommt einen eigenen Abschnitt', () => {
+  const g = createGame({ players: 3, mode: 'team', seed: 9, difficulty: 3, rounds: 1 });
+  startRound(g);
+  const sections = g.players.map((p) => teamSection(g, p.id));
+  for (const s of sections) {
+    assert(s.notes.length >= 1, `leerer Abschnitt ${s.from}-${s.to}`);
+  }
+  /* Alle Abschnitte zusammen ergeben die ganze Melodie — nichts fehlt,
+   * nichts doppelt. */
+  const all = sections.flatMap((s) => s.notes.map((n) => n.slot));
+  eq(all, g.melody.notes.map((n) => n.slot), 'Abschnitte decken die Melodie ab');
+});
+
+test('Team: die Abschnitte schließen lückenlos aneinander an', () => {
+  const g = createGame({ players: 4, mode: 'team', seed: 21, difficulty: 4, rounds: 1 });
+  startRound(g);
+  const sections = g.players.map((p) => teamSection(g, p.id));
+  for (let i = 1; i < sections.length; i++) {
+    eq(sections[i].from, sections[i - 1].to, `Lücke zwischen Platz ${i} und ${i + 1}`);
+  }
+  eq(sections.at(-1).to, g.melody.notes.length, 'der Letzte bekommt den Rest');
+});
+
+test('Team: erwartete Noten entsprechen dem eigenen Abschnitt', () => {
+  const g = createGame({ players: 3, mode: 'team', seed: 4, difficulty: 3, rounds: 1 });
+  startRound(g);
+  for (const p of g.players) {
+    const sec = teamSection(g, p.id);
+    const exp = expectedForPlayer(g, p.id);
+    eq(exp.length, sec.notes.length, `${p.name}: falsche Anzahl`);
+    eq(exp[0].time, 0, 'jeder Abschnitt beginnt an seiner eigenen Null');
+  }
+});
+
+test('Team: die Gesamtwertung summiert die Spieler', () => {
+  const g = createGame({ players: 3, mode: 'team', seed: 2, difficulty: 1, rounds: 1 });
+  startRound(g);
+  for (let i = 0; i < 3; i++) {
+    const p = startTurn(g);
+    beginAttempt(g);
+    const exp = expectedForPlayer(g, p.id);
+    for (const e of exp) recordNote(g, { midi: e.midi, time: e.time });
+    finishAttempt(g, { startTime: 0 });
+    advanceTurn(g);
+  }
+  const s = finishGame(g);
+  eq(s.team, true);
+  eq(s.teamTotal, s.standings.reduce((a, x) => a + x.points, 0), 'Summe stimmt nicht');
+  assert(s.teamTotal > 0, 'kein Teampunkt');
+});
+
+test('Team: im Einzelmodus gibt es keine Teamsumme', () => {
+  const g = createGame({ players: 2, mode: 'melodyMemory', rounds: 1 });
+  startRound(g);
+  const s = finishGame(g);
+  eq(s.team, false);
+  eq(s.teamTotal, null);
+});
+
+test('Team: Abschnitte bei mehr Spielern als Noten bleiben gültig', () => {
+  /* 8 Spieler, kurze Melodie: nicht jeder kann einen Ton bekommen — aber
+   * niemand darf einen ungültigen Abschnitt erhalten. */
+  const g = createGame({ players: 8, mode: 'team', seed: 3, difficulty: 1, rounds: 1 });
+  startRound(g);
+  for (const p of g.players) {
+    const sec = teamSection(g, p.id);
+    assert(sec.from <= sec.to, `${p.name}: from > to`);
+    assert(sec.notes.every((n) => Number.isFinite(n.midi)), `${p.name}: ungültige Note`);
+  }
 });

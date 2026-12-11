@@ -212,6 +212,25 @@ Absicht. Spalte „Nachweis" nennt den Test, der die Aussage trägt.
 | 12 | Tests | ja: 8 neue Suiten | siehe Abschlussbericht |
 | 13 | Doku | `EXPANSION-AUDIT.md`, `EXPANSION-ABSCHLUSS.md`, README-Abschnitt | — |
 
+### 6.2 Nachgezogene Punkte (zweite Runde)
+
+Bei der Prüfung gegen den Auftragstext fielen vier Stellen auf, die zwar
+implementiert aussahen, aber nicht das taten, was dastand. Sie wurden
+nachgezogen — nicht umbenannt, sondern umgesetzt:
+
+| Punkt | Vorher | Jetzt |
+| --- | --- | --- |
+| **Team Challenge** | jeder spielte die ganze Melodie, Punkte geteilt — das ist eine Strafe, kein Teamspiel | Melodie wird in Abschnitte geteilt; jeder spielt seinen Teil, gewertet wird die Summe (`teamSection`, Teamzeile in der Punktetabelle) |
+| **Call and Response** | Etikett `alternating: true`, ohne jede Wirkung — identisch zu Melody Memory | nur die Antwort wird abgefragt, der Call ist Vorspielen ohne Wertung (`callResponseSplit`) |
+| **Audioexport** | nur Projekt-JSON aus der Loop Station | `js/solo-capture.js`: eigener Bus, WAV der Solostimme, ohne Mix |
+| **Lernstand** | nur im `localStorage`, an einen Browser gebunden | Export und Import als JSON-Datei, mit Bestätigung vor dem Ersetzen |
+
+Nebenbei: **Bereichsspuren** räumen sich beim Verlassen eines Bereichs ab.
+Vorher hätte ein Rundgang durch LOOP und IMPRO acht der acht Projektspuren
+belegt, ohne dass man es sieht (die Spurenliste zeigt sie ausgeschaltet).
+Eigene Spuren des Nutzers werden dabei nie angefasst — der Platz kommt
+ausschließlich aus Spuren anderer Bereiche.
+
 ### 6.1 Was sich während der Umsetzung geändert hat
 
 Diese Punkte sind **Abweichungen vom eigenen Plan**, nicht vom Auftrag — sie

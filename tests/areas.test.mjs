@@ -645,6 +645,180 @@ if (!JSDOM) {
     await wait(20);
   });
 
+  /* ------------------------------------------------- Bereichsspuren & Team */
+
+  test('Bereiche: Bereichsspuren entstehen nur bei Bedarf und werden aufgeräumt', async () => {
+    /* PLAY zeigt ausschließlich eigene Spuren — Bereichsspuren sind dort
+     * ausgeblendet und werden beim Verlassen abgeräumt. Sonst wäre das
+     * Acht-Spur-Projekt nach einem Rundgang voll. */
+    views.go('play');
+    await wait(60);
+    eq(mod.project.tracks.filter((t) => t.areaId).length, 0, 'PLAY hat noch Bereichsspuren');
+    const ownRows = doc.querySelectorAll('.track-row').length;
+    eq(ownRows, mod.project.tracks.length, 'Spurenliste zeigt nicht alle Spuren');
+
+    views.go('loop');
+    await wait(30);
+    /* Sauberer Ausgangszustand: läuft die Wiedergabe noch aus einem früheren
+     * Test, wird sie erst gestoppt — sonst würde der nächste Klick sie nur
+     * beenden, ohne Spuren anzulegen. */
+    if (mod.loopView.state.playing) { click($('loopPlayBtn')); await wait(60); }
+    click($('loopPlayBtn'));
+    await wait(120);
+    eq(mod.loopView.state.playing, true, 'Wiedergabe startet nicht');
+    const loopTracks = mod.project.tracks.filter((t) => t.areaId && t.areaId.startsWith('loop:'));
+    eq(loopTracks.length, 4, `${loopTracks.length} Loop-Spuren im Projekt`);
+    click($('loopPlayBtn'));
+    await wait(60);
+    assert(mod.project.tracks.length <= 8, 'Projektgrenze überschritten');
+
+    views.go('impro');
+    await wait(30);
+    click($('improStartBtn'));
+    await wait(120);
+    if (mod.improView.playing) { click($('improStopBtn')); await wait(60); }
+    const improTracks = mod.project.tracks.filter((t) => t.areaId && t.areaId.startsWith('impro:'));
+    eq(improTracks.length, 4, `${improTracks.length} Impro-Spuren (Akkorde, Bass, Drums, Solo)`);
+    eq(mod.project.tracks.filter((t) => t.areaId && t.areaId.startsWith('loop:')).length, 0,
+      'Loop-Spuren blieben stehen');
+    assert(mod.project.tracks.length <= 8, `Projektgrenze überschritten: ${mod.project.tracks.length}`);
+
+    views.go('play');
+    await wait(30);
+    eq(mod.project.tracks.filter((t) => t.areaId).length, 0, 'Bereichsspuren nicht aufgeräumt');
+    eq(mod.project.tracks.length, ownRows, 'eigene Spuren wurden verändert');
+  });
+
+  test('Bereiche: eine eigene Spur wird nie automatisch gelöscht', async () => {
+    /* Der Platz für Bereichsspuren darf nur aus Spuren anderer Bereiche
+     * kommen. Eine vom Nutzer angelegte Spur muss bleiben, auch wenn sie
+     * stört. */
+    const before = mod.project.tracks.filter((t) => !t.areaId).map((t) => t.id);
+    views.go('loop');
+    await wait(30);
+    click($('loopPlayBtn'));
+    await wait(120);
+    const after = mod.project.tracks.filter((t) => !t.areaId).map((t) => t.id);
+    eq(after, before, 'eigene Spuren verändert');
+    click($('loopPlayBtn'));
+    await wait(60);
+    views.go('play');
+    await wait(30);
+  });
+
+  test('Learn: Lernstand lässt sich exportieren und wieder laden', async () => {
+    views.go('learn');
+    await wait(30);
+    const downloaded = [];
+    const realDownload = globalThis.URL.createObjectURL;
+    void realDownload;
+    /* Der Export läuft über den Download-Hook; im Test wird er abgefangen. */
+    const original = mod.learnView.exportProgress;
+    eq(typeof original, 'function');
+
+    const data = mod.learnView.exportProgress();
+    eq(data.version, 1, 'Version fehlt');
+    assert(data.levels && data.levels.keys, 'Stufen fehlen');
+    assert(data.exportedAt, 'kein Zeitstempel');
+    downloaded.push(data);
+
+    /* Der Stand wird verändert und dann aus der Datei zurückgeholt. */
+    const before = mod.learnView.scores();
+    const r = mod.learnView.importProgress(JSON.stringify({ ...downloaded[0], totalXp: 4242, level: 3 }));
+    eq(r.ok, true, r.error);
+    eq(mod.learnView.scores().xp, 4242, 'Lernstand nicht übernommen');
+    eq(mod.learnView.scores().level, 3, 'Stufe nicht übernommen');
+    assert(r.summary.includes('4242'), r.summary);
+    void before;
+  });
+
+  test('Learn: beschädigter Lernstand wird abgelehnt statt übernommen', async () => {
+    const before = mod.learnView.scores();
+    const r1 = mod.learnView.importProgress('{kaputt');
+    eq(r1.ok, false);
+    assert(r1.error, 'kein Grund');
+    const r2 = mod.learnView.importProgress(JSON.stringify({ irgendwas: true }));
+    eq(r2.ok, false, 'Stand ohne Stufen akzeptiert');
+    eq(mod.learnView.scores().level, before.level, 'Stand trotz Fehler verändert');
+  });
+
+  test('Learn: Export-Knopf ist verdrahtet und löst keinen Fehler aus', async () => {
+    views.go('learn');
+    await wait(20);
+    assert($('learnExportBtn'), 'kein Export-Knopf');
+    assert($('learnImportBtn'), 'kein Import-Knopf');
+    click($('learnExportBtn'));
+    await wait(30);
+    /* Der Knopf darf den Bereich nicht verlassen und nichts kaputt machen. */
+    eq(views.current, 'learn');
+  });
+
+  test('Game: Team Challenge zeigt die Teamsumme und den Modus-Hinweis', async () => {
+    views.go('game');
+    await wait(40);
+    const mode = $('gameMode');
+    eq([...mode.options].map((o) => o.value),
+      ['melodyMemory', 'speed', 'rhythm', 'reverse', 'callResponse', 'team'], 'sechs Modi');
+    mode.value = 'team';
+    mode.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait(20);
+    assert(/aufgeteilt|Summe/i.test($('gameModeHint').textContent), $('gameModeHint').textContent);
+    assert(/Summe/i.test($('gameRules').textContent), `Regeltext nennt die Teamwertung nicht: ${$('gameRules').textContent.slice(0, 160)}`);
+
+    $('gameDifficulty').value = '1';
+    $('gameRounds').value = '1';
+    $('gameAssists').checked = false;
+    click($('gameStartBtn'));
+    await wait(80);
+    const g = mod.gameView.game;
+    eq(g.mode, 'team');
+
+    /* Jeder spielt seinen Abschnitt; danach steht die Teamsumme in der Tabelle. */
+    for (let i = 0; i < g.players.length; i++) {
+      if (mod.gameView.state.phase === 'listen') {
+        mod.gameView.armPlayer();
+        await wait(20);
+      }
+      const { expectedForPlayer, currentPlayer } = await import('../js/game.js');
+      const p = currentPlayer(g);
+      const exp = expectedForPlayer(g, p.id);
+      advance(200 + i * 10);
+      mod.gameView.state.answerStart = 200 + i * 10;
+      for (const e of exp) {
+        advance(200 + i * 10 + e.time + 0.02);
+        mod.gameView.noteOn(e.midi, 0.8);
+      }
+      click($('gameNextBtn'));
+      await wait(60);
+    }
+    assert(/Team gesamt/.test($('gameScoreBody').textContent), $('gameScoreBody').textContent.slice(0, 200));
+  });
+
+  test('Game: Call and Response fragt nur die Antwort ab', async () => {
+    views.go('game');
+    await wait(20);
+    const mode = $('gameMode');
+    mode.value = 'callResponse';
+    mode.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait(20);
+    assert(/Antwort/i.test($('gameRules').textContent), `Regeltext erklärt den Modus nicht: ${$('gameRules').textContent.slice(0, 160)}`);
+    $('gameRounds').value = '1';
+    $('gameAssists').checked = false;
+    click($('gameStartBtn'));
+    await wait(80);
+    const g = mod.gameView.game;
+    const { expectedForPlayer, callResponseSplit } = await import('../js/game.js');
+    const split = callResponseSplit(g.melody);
+    const exp = expectedForPlayer(g, g.players[0].id);
+    eq(exp.length, split.response.length, 'der Call wird mit abgefragt');
+    assert(split.call.length > 0, 'es gibt keinen Call');
+
+    /* Zurückschalten für die übrigen Tests. */
+    mode.value = 'melodyMemory';
+    mode.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait(20);
+  });
+
   /* ------------------------------------------------------------- Abschluss */
 
   test('Bereiche: keine Konsolenfehler über alle Bereiche', async () => {
@@ -662,7 +836,8 @@ if (!JSDOM) {
     for (const file of ['js/theory.js', 'js/melody.js', 'js/rhythm.js', 'js/scoring.js',
       'js/game.js', 'js/learning.js', 'js/loopstation.js', 'js/improvisation.js',
       'js/views.js', 'js/view-common.js', 'js/view-learn.js', 'js/view-loop.js',
-      'js/view-rhythm.js', 'js/view-game.js', 'js/view-impro.js']) {
+      'js/view-rhythm.js', 'js/view-game.js', 'js/view-impro.js',
+      'js/solo-capture.js']) {
       assert(shell.includes(file), `${file} fehlt im SHELL`);
     }
   });

@@ -23,6 +23,7 @@ import {
   noteToName,
 } from './theory.js';
 import { DRUM_KIT } from './state.js';
+import { recordSolo } from './solo-capture.js';
 import { el, fillSelect, playSequence } from './view-common.js';
 
 export const STYLES = [
@@ -40,6 +41,7 @@ export function createImproView({
   toast = () => {},
   getTrackIds = null,
   onExport = null,
+  onRecordSolo = null,
 }) {
   const $ = (id) => doc.getElementById(id);
   const now = () => clock.now();
@@ -57,6 +59,7 @@ export function createImproView({
     scaleId: 'major',
     progressionId: 'pop',
     style: 'pop',
+    recording: false,
   };
 
   /* ---------------------------------------------------------------- Begleitung */
@@ -306,6 +309,66 @@ export function createImproView({
     if (onExport) onExport({ notes: state.played.slice(), analysis });
   }
 
+  /**
+   * Solo-Mitschnitt starten.
+   *
+   * Aufgenommen wird nur die Solostimme (die aktuell aktive Spielspur), nicht
+   * die Begleitung — sonst wäre es ein Mix und keine Aufnahme der
+   * Improvisation. Die Dauer entspricht zwei vollen Durchläufen der
+   * Akkordfolge, damit ein musikalisches Ganzes entsteht.
+   */
+  async function recordSoloTake() {
+    if (!engine || !engine.ctx) {
+      toast('Erst AUDIO STARTEN', 'warn');
+      return { ok: false, error: 'kein Audio' };
+    }
+    if (state.recording) {
+      toast('Aufnahme läuft bereits', 'warn');
+      return { ok: false, error: 'läuft bereits' };
+    }
+    const btn = $('improRecordBtn');
+    const hint = $('improRecordHint');
+    const ids = getTrackIds ? getTrackIds() : null;
+    if (!ids || !ids.ok || !ids.solo) {
+      toast('Keine Solo-Spur verdrahtet', 'err');
+      return { ok: false, error: 'keine Solo-Spur' };
+    }
+    const loops = 2;
+    const seconds = state.companion ? state.companion.seconds * loops : 8;
+
+    state.recording = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'nimmt auf …';
+    }
+    if (hint) hint.textContent = `Aufnahme läuft (${seconds.toFixed(1)} s) — spiele jetzt.`;
+    try {
+      const result = await recordSolo(engine.ctx, {
+        seconds,
+        trackIds: [ids.solo],
+        /* Die Engine hält ihre Ketten in `chains` (trackId → {input, pan, gain}). */
+        lookup: (id) => (engine.chains ? engine.chains.get(id) || null : null),
+        onProgress: (p) => {
+          if (btn) btn.textContent = `nimmt auf … ${Math.round(p * 100)} %`;
+        },
+      });
+      if (!result.ok) {
+        toast(result.error || 'Aufnahme fehlgeschlagen', 'warn');
+        return result;
+      }
+      if (onRecordSolo) onRecordSolo(result);
+      toast('Solo aufgenommen — als WAV bereit', 'ok');
+      if (hint) hint.textContent = `Aufnahme fertig (${(result.duration || seconds).toFixed(1)} s).`;
+      return result;
+    } finally {
+      state.recording = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Solo aufnehmen';
+      }
+    }
+  }
+
   function doVariation() {
     if (!state.companion) build();
     const kinds = ['substitute', 'extend', 'modal'];
@@ -342,6 +405,7 @@ export function createImproView({
   $('improStartBtn')?.addEventListener('click', start);
   $('improStopBtn')?.addEventListener('click', stop);
   $('improVariationBtn')?.addEventListener('click', doVariation);
+  $('improRecordBtn')?.addEventListener('click', () => { recordSoloTake(); });
 
   if (views) {
     views.register('impro', {
@@ -368,6 +432,10 @@ export function createImproView({
     noteOn: onNote,
     build,
     variation: doVariation,
+    recordSolo: recordSoloTake,
+    get recording() {
+      return state.recording;
+    },
     render: () => {
       renderChords(-1);
       renderHints(null);

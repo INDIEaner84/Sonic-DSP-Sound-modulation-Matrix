@@ -225,8 +225,8 @@ Oben lässt sich zwischen sechs Bereichen wechseln — per Klick oder Zifferntas
 | **LEARN** | Sieben Stufen vom Finden einer Taste bis zum Komponieren. Aufgaben werden aus der Tonart erzeugt, die Antwort zählt nur, wenn sie gespielt wurde. Schwierigkeit passt sich an, Fortschritt bleibt lokal. |
 | **LOOP** | Mehrspurige Loop Station: Aufnahme **an der Taktgrenze** mit Count-in, Overdub, Quantisierung, Undo/Redo je Take, Mute/Solo/Gain, Export als Projekt und als WAV-Mix. |
 | **RHYTHM** | Rhythmustraining über 6 Taktarten und 4 Unterteilungen, inkl. Synkopen und Polyrhythmik. Bewertet Abweichung in Millisekunden und Konstanz. |
-| **GAME** | Octave Duel für 2–8 Personen: jede Person hat eine eigene Oktave, die Melodie wird in dieser Lage nachgespielt. Ab Runde 2 spielt der Führende zuerst, der Letzte zuletzt und bekommt einen sichtbaren Ausgleich. |
-| **IMPRO** | Improvisations-Studio: Akkordfolge, Begleitung aus Bass und Drums, Tonhinweise („sicher / Farbe / Vorsicht"). Abweichung ist erlaubt und wird erklärt, nicht verboten. |
+| **GAME** | Octave Duel für 2–8 Personen: jede Person hat eine eigene Oktave, die Melodie wird in dieser Lage nachgespielt. Ab Runde 2 spielt der Führende zuerst, der Letzte zuletzt und bekommt einen sichtbaren Ausgleich. Sechs Modi, darunter **Team Challenge** (Melodie wird aufgeteilt, gewertet wird die Summe) und **Call and Response** (nur die Antwort ist Aufgabe). |
+| **IMPRO** | Improvisations-Studio: Akkordfolge, Begleitung aus Bass und Drums, Tonhinweise („sicher / Farbe / Vorsicht"). Abweichung ist erlaubt und wird erklärt, nicht verboten. Das eigene Solo lässt sich mitschneiden — nur die Solostimme, nicht der Mix. |
 
 Details, Architektur und Grenzen: `docs/EXPANSION-ABSCHLUSS.md`.
 
@@ -258,6 +258,7 @@ js/game.js          Octave Duel: Sitzung, 6 Modi, dynamische Spielreihenfolge
 js/learning.js      7 Lernstufen, Aufgaben, Fortschritt, adaptive Schwierigkeit
 js/loopstation.js   Loop-Spuren, Takes, Quantisierung, Undo/Redo, Export
 js/improvisation.js Akkordfolgen, Begleitung, Tonhinweise, Varianten
+js/solo-capture.js  Solo-Mitschnitt einer Stimme (eigener Bus → WAV)
 js/ui.js            … zusätzlich: Skalenfärbung und Markierungen auf der Tastatur
 
 js/views.js         Bereichsnavigation (PLAY/LEARN/LOOP/RHYTHM/GAME/IMPRO)
@@ -294,9 +295,9 @@ die Note-Logik — dadurch bleiben geplante Releases konsistent.
 ## Tests
 
 ```bash
-npm test           # 438 Tests: Logik (Theorie, Melodie, Rhythmus, Wertung,
-                   # Spiel, Lernen, Loop Station, Improvisation) + Bestand
-npm run test:ui    # zusätzlich 31 jsdom-Integrationstests (469 gesamt)
+npm test           # 465 Tests: Logik (Theorie, Melodie, Rhythmus, Wertung,
+                   # Spiel, Lernen, Loop Station, Improvisation, Solo-Mitschnitt)
+npm run test:ui    # zusätzlich jsdom-Integrationstests (496 gesamt)
 npm run test:mastering
 ```
 

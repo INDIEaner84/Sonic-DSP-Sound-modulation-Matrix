@@ -12,7 +12,7 @@
  * Fehler, der bei Offline-Apps am schwersten zu finden ist.
  * ========================================================================== */
 
-const CACHE_VERSION = 'sonicdsp-v1';
+const CACHE_VERSION = 'sonicdsp-v2';
 
 const SHELL = [
   './',
@@ -42,6 +42,7 @@ const SHELL = [
   './js/game.js',
   './js/learning.js',
   './js/loopstation.js',
+  './js/solo-capture.js',
   './js/improvisation.js',
 
   /* Erweiterung: Bereiche */

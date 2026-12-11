@@ -1770,8 +1770,66 @@ const views = createViews({ doc: document, initial: areaFromHash(), onChange: ()
  * Spuren für die Bereiche anlegen. Sie sind echte Projektspuren, damit die
  * Engine sie klanglich behandelt wie jede andere — kein Sonderweg.
  */
+/* Bereiche, die gerade Spuren brauchen. Ihre Spuren sind im PLAY-Bereich
+ * ausgeblendet, damit die Spurenliste nicht mit Hilfsspuren vollläuft —
+ * gelöscht werden sie beim Verlassen des Bereichs. */
+const activeAreas = new Set();
+
+function areaSlotCount(key) {
+  if (!key) return 0;
+  /* Bereichsschlüssel ist „bereich[:rolle]". */
+  const area = String(key).split(':')[0];
+  return area;
+}
+
+/**
+ * Spuren eines Bereichs, die gerade nicht gebraucht werden, wieder abräumen.
+ *
+ * Absicht: Die acht Spuren des Projekts sind ein knappes Gut. Wer LOOP
+ * benutzt, soll nicht sechzehn Spuren vorfinden, von denen die Hälfte zu
+ * einem Bereich gehört, den er gerade nicht sieht.
+ */
+function pruneAreaTracks(keepAreas) {
+  const removable = project.tracks.filter((t) => {
+    if (!t.areaId) return false;
+    const area = areaSlotCount(t.areaId);
+    return !keepAreas.has(area);
+  });
+  if (!removable.length) return 0;
+  const ids = new Set(removable.map((t) => t.id));
+  project.tracks = project.tracks.filter((t) => !ids.has(t.id));
+  if (project.tracks.length && !project.tracks.some((t) => t.id === project.activeTrackId)) {
+    project.activeTrackId = project.tracks[0].id;
+  }
+  engine.syncTracks();
+  trackList.build();
+  scheduleSave();
+  return ids.size;
+}
+
+/**
+ * Platz für Bereichsspuren schaffen: erst Spuren anderer Bereiche abräumen,
+ * dann — falls es immer noch nicht reicht — mit einem Hinweis abbrechen.
+ * Nutzerspuren werden **nie** automatisch gelöscht.
+ */
+function makeRoomFor(count) {
+  const free = LIMITS.maxTracks - project.tracks.length;
+  if (free >= count) return true;
+  pruneAreaTracks(activeAreas);
+  return LIMITS.maxTracks - project.tracks.length >= count;
+}
+
 function ensureAreaTracks(defs) {
   const map = {};
+  const needed = defs.filter((d) => !project.tracks.some((t) => t.areaId === d.key)).length;
+  if (needed > 0 && !makeRoomFor(needed)) {
+    return {
+      ok: false,
+      map,
+      error: `Nicht genug Spuren frei (max. ${LIMITS.maxTracks}). `
+        + 'Andere Bereiche wurden aufgeräumt — bitte eine eigene Spur unter PLAY löschen.',
+    };
+  }
   for (const def of defs) {
     let track = project.tracks.find((t) => t.areaId === def.key);
     if (!track) {
@@ -1809,6 +1867,13 @@ const learnView = createLearnView({
   views,
   toast,
   getTrackId: () => (activeTrack() ? activeTrack().id : null),
+  onDownload: (data) => {
+    downloadBlob(
+      new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
+      `sonicdsp-lernstand-${new Date().toISOString().slice(0, 10)}.json`,
+    );
+  },
+  confirmReplace: (question) => window.confirm(question),
 });
 
 const loopView = createLoopView({
@@ -1875,9 +1940,22 @@ const improView = createImproView({
       { key: 'impro:chords', name: 'Impro Chords', patchName: 'Drift Pad' },
       { key: 'impro:bass', name: 'Impro Bass', patchName: 'Sub Bass' },
       { key: 'impro:drums', name: 'Impro Drums', instrument: 'drums', patchName: 'Noise Hat' },
+      /* Eigene Spur für das Solo: nur sie wird bei „Solo aufnehmen"
+       * mitgeschnitten. So bleibt die Begleitung hörbar, aber nicht im Bild. */
+      { key: 'impro:solo', name: 'Impro Solo', patchName: 'Pluck Lead' },
     ]);
     if (!r.ok) return { ok: false, error: r.error };
-    return { ok: true, chords: r.map['impro:chords'], bass: r.map['impro:bass'], drums: r.map['impro:drums'] };
+    return {
+      ok: true,
+      chords: r.map['impro:chords'],
+      bass: r.map['impro:bass'],
+      drums: r.map['impro:drums'],
+      solo: r.map['impro:solo'],
+    };
+  },
+  onRecordSolo: (result) => {
+    if (!result || !result.ok || !result.wav) return;
+    downloadBlob(result.wav, `impro-solo-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.wav`);
   },
 });
 
@@ -1927,6 +2005,16 @@ views.onChange((area) => {
   /* Die PLAY-Tastatur gehört zum PLAY-Bereich; die Bereiche haben eigene. */
   const keybed = document.querySelector('.keybed');
   if (keybed) keybed.hidden = area !== 'play';
+
+  /* Nur der aktuelle Bereich (und PLAY) behält Spuren. Ein Loop, der beim
+   * Verlassen eines Bereichs ohnehin stoppt, hinterlässt keine Karteileichen
+   * im Acht-Spur-Projekt. */
+  const keep = new Set(['play']);
+  if (area === 'loop') keep.add('loop');
+  if (area === 'impro') keep.add('impro');
+  activeAreas.clear();
+  for (const a of keep) activeAreas.add(a);
+  pruneAreaTracks(keep);
 });
 
 export { project, engine, clock, views, learnView, loopView, rhythmView, gameView, improView };

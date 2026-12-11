@@ -443,6 +443,12 @@
             </p>
           </div>
           <div class="area-progress" id="learnProgress"></div>
+          <div class="learn-data">
+            <button class="btn ghost" id="learnExportBtn" type="button">Lernstand sichern</button>
+            <button class="btn ghost" id="learnImportBtn" type="button">Lernstand laden</button>
+            <input type="file" id="learnFileInput" accept=".json,application/json" hidden />
+            <span class="hint" id="learnDataHint">Der Lernstand liegt nur in diesem Browser — hier lässt er sich als Datei sichern.</span>
+          </div>
         </div>
 
         <div class="learn-grid">
@@ -709,7 +715,9 @@
               <button class="btn" id="improStartBtn" type="button">Begleitung starten</button>
               <button class="btn ghost" id="improStopBtn" type="button" disabled>Stop</button>
               <button class="btn ghost" id="improVariationBtn" type="button">Variation</button>
+              <button class="btn ghost" id="improRecordBtn" type="button">Solo aufnehmen</button>
             </div>
+            <p class="hint" id="improRecordHint">„Solo aufnehmen" schneidet nur deine Stimme mit — nicht den Mix.</p>
             <div class="impro-chords" id="improChords"></div>
           </section>
           <section class="card impro-hints">

@@ -37,7 +37,9 @@ Sieben Stufen mit echten Aufgaben, nicht mit Beschreibungen:
   unter 55 %. Beförderung erst nach 3 Versuchen ≥ 80 %, Rückstufung nur auf der
   Stufe, auf der man steht (Üben auf Stufe 1 straft nicht).
 - **Persistenz:** `localStorage` unter `sonicdsp.learn` (Version 1), additiv
-  lesbar — ein neuer Fortschritt verliert keine alten Werte.
+  lesbar — ein neuer Fortschritt verliert keine alten Werte. Zusätzlich
+  „Lernstand sichern/laden" als JSON-Datei, weil der Speicher an einen Browser
+  gebunden ist.
 - **Sofortige Rückmeldung:** Die falsche Taste wird rot markiert, die richtige
   grün; der Text nennt Abstand („2 Halbtöne zu hoch") und einen Hinweis zur
   Orientierung, keine Note.
@@ -77,6 +79,11 @@ Sieben Stufen mit echten Aufgaben, nicht mit Beschreibungen:
 - Hilfen (Notennamen, markierte Tasten) sind im UI sichtbar geschaltet und
   kosten dokumentiert 25 % der Punkte — der Abschlag steht in der Anzeige.
 - Jede Punktzahl stammt aus tatsächlich gespielten Noten samt Zeitstempel.
+- **Team Challenge ist eine gemeinsame Aufgabe**, keine geteilte Einzelwertung:
+  die Melodie wird in Abschnitte geteilt (Sitzordnung), jeder spielt seinen
+  Teil, die Wertung ist die Summe. Fehlt ein Abschnitt, hört man die Lücke.
+- **Call and Response** fragt nur die Antwort ab; der Call wird vorgespielt und
+  ist keine Aufgabe. Beides stand vorher nur als Etikett im Modus.
 
 ### 1.6 IMPRO (Improvisations-Studio)
 
@@ -91,6 +98,9 @@ Sieben Stufen mit echten Aufgaben, nicht mit Beschreibungen:
   Moduswechsel — alle mit Erklärung.
 - Analyse der gespielten Linie je Akkord, in beschreibender Sprache
   („die Linie schwebt über dem Akkord. Das kann Absicht sein.").
+- **Solo aufnehmen:** schneidet nur die Solostimme mit (eigener Bus,
+  `js/solo-capture.js`), nicht den Mix — die Begleitung bleibt hörbar, landet
+  aber nicht in der Datei. Ergebnis ist ein WAV-Download.
 
 ---
 
@@ -112,6 +122,7 @@ Klang-Engine, keinen zweiten Scheduler.
 | `js/learning.js` | 567 | Stufen, Aufgaben, Fortschritt, Analysen |
 | `js/loopstation.js` | 396 | Spuren, Takes, Quantize, Undo/Redo, Export |
 | `js/improvisation.js` | 328 | Folgen, Begleitung, Hinweise, Varianten |
+| `js/solo-capture.js` | 137 | Solo-Bus und WAV-Mitschnitt einer Stimme |
 
 Diese acht Dateien importieren weder `document` noch `AudioContext`. Sie sind
 in Node ohne Browser direkt testbar — genau das tun 243 der 469 Tests.
@@ -145,8 +156,8 @@ Absturz.
 ### 3.1 Zahlen (gemessen, nicht geschätzt)
 
 ```
-node tests/run.mjs            438/438   (ohne jsdom-UI-Tests)
-node tests/run.mjs --ui       469/469   (mit UI-Tests)
+node tests/run.mjs            465/465   (ohne jsdom-UI-Tests)
+node tests/run.mjs --ui       496/496   (mit UI-Tests)
 node mastering/tests/run.mjs  223/223   (unverändert)
 ```
 
@@ -158,11 +169,12 @@ Verteilung der 469:
 | melody | 30 | reine Logik |
 | rhythm | 29 | reine Logik |
 | scoring | 26 | reine Logik |
-| game | 36 | reine Logik |
+| game | 46 | reine Logik |
 | learning | 46 | reine Logik |
 | loopstation | 30 | reine Logik |
 | improvisation | 30 | reine Logik |
-| areas | 40 | jsdom, alle sechs Bereiche |
+| solo-capture | 9 | reine Logik (Bus + MediaRecorder-Attrappe) |
+| areas | 45 | jsdom, alle sechs Bereiche |
 | ui (Bestand) | 31 | jsdom, PLAY |
 | übrige Bestands-Suiten | 155 | unverändert |
 
@@ -179,7 +191,9 @@ Verteilung der 469:
 | Ausgleichsmechanik | `game` (Bonus als eigener Posten) | ✅ |
 | Loop-Sync | `loopstation` (Fenster, kein Doppel-Trigger, Loop-Wiederholung) | ✅ |
 | Overdub & Undo | `loopstation`, `areas` (über die Knöpfe) | ✅ |
-| Audio-Export | `loopstation` (Projekt-JSON), `wav`-Suiten, `recorder` | ⚠️ siehe 4.1 |
+| Audio-Export | `solo-capture` (WAV aus der Engine), `wav`-Suiten, `recorder` | ⚠️ siehe 4.1 |
+| Team Challenge | `game` (Abschnitte, Teamsumme), `areas` (Anzeige) | ✅ |
+| Call and Response | `game` (nur die Antwort wird abgefragt), `areas` | ✅ |
 
 ---
 
@@ -224,17 +238,15 @@ Verteilung der 469:
 
 - **Kein Notenblatt.** Die Aufgaben zeigen Notennamen und Tasten, keine Notation.
   Ein Notensatz-System wäre ein eigenes Projekt.
-- **Kein Aufnehmen von Improvisationen** über den Loop-Bereich hinaus; die
-  dafür nötige Infrastruktur existiert (LOOP), die Verdrahtung „Impro-Solo →
-  Loop-Spur" ist **nicht** gebaut.
-- **Kein Fortschritts-Export** (Lernstand als Datei). Der Lernstand liegt nur im
-  `localStorage` und ist damit an einen Browser gebunden.
-- **Team Challenge** teilt die Punkte durch die Spielerzahl, hat aber keine
-  gemeinsame Aufgabe im engeren Sinn (alle spielen dieselbe Melodie in ihrer
-  Oktave). Das ist eine Auslegung, keine vollständige Umsetzung von
-  „Teamspiel".
 - **Fingersatz-Hinweise** fehlen; die Stufe „Tonleitern" prüft Reihenfolge und
   Tonart, nicht Fingerwahl.
+- **Kein Notensatz.** Siehe 4.2.
+- **Impro-Solo landet nicht in einer Loop-Spur.** Die Solo-Aufnahme
+  (`js/solo-capture.js`) erzeugt ein WAV zum Herunterladen; ein direkter
+  Übernahmeweg „Solo → Loop-Take" ist nicht gebaut. Für den Loop müsste das
+  Solo als Noten vorliegen, nicht als Audio — das wäre ein eigener Schritt.
+- **Rhythmus-Notenlängen** werden nur dort gemessen, wo eine Taste gedrückt
+  gehalten wird (Rhythm Trainer); im Octave Duel zählt die Anschlagzeit.
 
 ---
 
@@ -256,7 +268,8 @@ npm start             # http://localhost:3000  (bindet 0.0.0.0)
 5. RHYTHM: Übung, Taktart, Tempo wählen → „Start" → im Takt tippen
    (Leertaste oder Fläche).
 6. GAME: Spielerzahl und Modus wählen → „Start" → jeder spielt in seiner Oktave.
-7. IMPRO: Tonart, Skala, Folge, Stil → „Begleitung" → frei spielen.
+7. IMPRO: Tonart, Skala, Folge, Stil → „Begleitung" → frei spielen →
+   „Solo aufnehmen" für einen Mitschnitt der eigenen Stimme (WAV).
 
 Ein Bereichswechsel **stoppt keine Musik**; nur LOOP-Aufnahmen und die
 Impro-Begleitung enden beim Verlassen (dokumentiert im jeweiligen Controller).
@@ -270,6 +283,7 @@ Impro-Begleitung enden beim Verlassen (dokumentiert im jeweiligen Controller).
 js/theory.js           js/melody.js        js/rhythm.js
 js/scoring.js          js/game.js          js/learning.js
 js/loopstation.js      js/improvisation.js
+js/solo-capture.js
 ```
 
 ### Neu — Oberfläche
@@ -285,7 +299,7 @@ tests/theory.test.mjs        tests/melody.test.mjs
 tests/rhythm.test.mjs        tests/scoring.test.mjs
 tests/game.test.mjs          tests/learning.test.mjs
 tests/loopstation.test.mjs   tests/improvisation.test.mjs
-tests/areas.test.mjs
+tests/areas.test.mjs         tests/solo-capture.test.mjs
 docs/EXPANSION-AUDIT.md      docs/EXPANSION-ABSCHLUSS.md
 ```
 

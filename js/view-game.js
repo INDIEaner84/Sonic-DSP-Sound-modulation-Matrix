@@ -195,9 +195,20 @@ export function createGameView({
         host.appendChild(tie);
       }
     }
+    const mode = GAME_MODES[state.game.mode] || GAME_MODES.melodyMemory;
+    if (mode.team) {
+      /* Im Team-Modus ist die Summe die Wertung. Die Einzelpunkte bleiben
+       * sichtbar, damit man sieht, wer welchen Abschnitt getragen hat. */
+      const total = standings.reduce((a, s) => a + s.points, 0);
+      const teamRow = el('div', 'score-row is-team');
+      teamRow.append(el('span', null, 'Σ'), el('span', null, 'Team gesamt'),
+        el('span', 'pts', String(total)), el('span'));
+      host.appendChild(teamRow);
+    }
     const detail = el('p', 'hint',
       `${percent(standings[0].accuracy)} Trefferquote beim Führenden`
-      + (standings[0].meanTimingError != null ? ` · ⌀ ${ms(standings[0].meanTimingError)}` : ''));
+      + (standings[0].meanTimingError != null ? ` · ⌀ ${ms(standings[0].meanTimingError)}` : '')
+      + (mode.team ? ' · Im Team zählt die Summe, nicht der Einzelne.' : ''));
     host.appendChild(detail);
     renderRules();
   }
@@ -207,7 +218,23 @@ export function createGameView({
     if (!host) return;
     host.innerHTML = '';
     const list = doc.createElement('ul');
+    /* Maßgeblich ist die Auswahl im Formular: sie bestimmt, was beim nächsten
+     * „Start" passiert. Läuft schon eine Sitzung, wird der Text trotzdem
+     * aktualisiert — der Spieler wählt den Modus für den **nächsten** Lauf,
+     * und der Regeltext muss dazu passen, nicht zum alten Spiel. */
+    const selected = $('gameMode')?.value;
+    const mode = GAME_MODES[selected]
+      || GAME_MODES[state.game ? state.game.mode : 'melodyMemory']
+      || GAME_MODES.melodyMemory;
+    const modeRule = mode.team
+      ? 'Team Challenge: die Melodie wird aufgeteilt — jeder spielt seinen Abschnitt, gewertet wird die Summe. Fehlt ein Abschnitt, fehlt er im Ganzen.'
+      : mode.alternating
+        ? 'Call and Response: der Call wird vorgespielt, nur die Antwort ist zu spielen. Der Call ist keine Aufgabe.'
+        : mode.reverse
+          ? 'Reverse Melody: gespielt wird die Melodie rückwärts — die Töne bleiben, die Reihenfolge dreht sich.'
+          : null;
     const items = [
+      ...(modeRule ? [modeRule] : []),
       'Trefferpunkte: jede richtige Note zählt, multipliziert mit der Schwierigkeitsstufe (×1,0 bis ×2,0).',
       'Timing-Bonus: volle Punkte bei exaktem Timing, linear abnehmend bis zum doppelten Toleranzfenster.',
       'Ausgleich: nur der Letztplatzierte bekommt einen Zuschlag (10–35 %, je nach Rückstand). Er wird separat ausgewiesen.',
@@ -459,7 +486,13 @@ export function createGameView({
   fillSelect($('gameDifficulty'), [1, 2, 3, 4, 5].map((d) => ({ value: d, label: `${d} — ${['sehr leicht', 'leicht', 'mittel', 'schwer', 'sehr schwer'][d - 1]}` })), 2);
   fillSelect($('gameRounds'), [3, 5, 8, 10].map((r) => ({ value: r, label: `${r} Runden` })), 5);
 
-  $('gameMode')?.addEventListener('change', renderSetup);
+  $('gameMode')?.addEventListener('change', () => {
+    renderSetup();
+    renderRound();
+    /* Die Regeln hängen vom Modus ab — ohne dieses Neuzeichnen stünden im
+     * Regeltext noch die Sätze des vorherigen Modus. */
+    renderRules();
+  });
   $('gamePlayers')?.addEventListener('change', () => {
     if (!state.game) renderPlayers();
     renderRound();
@@ -477,6 +510,9 @@ export function createGameView({
         renderPlayers();
         renderRound();
         renderSetup();
+        /* Auch die Regeln: sie hängen vom Modus ab und könnten in einem
+         * anderen Bereich veraltet sein. */
+        renderRules();
       },
       onLeave: () => {
         if (state.seq) state.seq.stop();
