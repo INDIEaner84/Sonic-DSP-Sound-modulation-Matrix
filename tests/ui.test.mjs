@@ -99,7 +99,11 @@ if (!JSDOM) {
     eq(q('.knob').length, 24, '20 Rack-Knobs + 4 FX-Knobs');
     eq(q('#fxKnobs .knob').length, 4);
     eq(q('.mx-cell').length, 48);
-    eq(q('.key').length, 24);
+    /* Drei Oktaven: 21 weiße + 15 schwarze Tasten = 36; dazu kommen die
+     * 24 Tasten der Lern-Tastatur (2 Oktaven) → 60 im Dokument. */
+    eq(q('#keys .key').length, 36, 'Haupt-Tastatur: drei Oktaven');
+    eq(q('#learnKeys .key').length, 24, 'Lern-Tastatur: zwei Oktaven');
+    eq(q('.key').length, 60);
     eq(q('.seg').length, 7);
     eq(q('.track-row').length, 1);
     eq(doc.getElementById('projectName').value, project.name);

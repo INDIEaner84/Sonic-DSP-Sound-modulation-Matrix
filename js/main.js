@@ -53,6 +53,13 @@ import { encodeProject, decodeToProject, defaultImportPatches } from './midi-io.
 import { mixSeconds, canRecord, recordOutput, blobToWav } from './recorder.js';
 import { createMidiRouter, openMidiAccess, describeMessage } from './midi-input.js';
 import { createSampleBank } from './sampler.js';
+import { createViews, areaFromHash, AREAS } from './views.js';
+import { createClock } from './view-common.js';
+import { createLearnView } from './view-learn.js';
+import { createLoopView } from './view-loop.js';
+import { createRhythmView } from './view-rhythm.js';
+import { createGameView } from './view-game.js';
+import { createImproView } from './view-impro.js';
 
 /* Vom Nutzer geladene SF2-Bank (nur im Speicher, kein Asset im Projekt). */
 let sampleBank = null;
@@ -289,12 +296,15 @@ let baseNote = 48;
 
 const keyboard = createKeyboard(keysEl, {
   base: baseNote,
-  octaves: 2,
+  /* Drei Oktaven: der Auftrag verlangt eine Tastatur über mehrere Oktaven.
+   * Zwei reichten für Melodien, aber nicht für Skalen über zwei Oktaven oder
+   * Akkorde mit weiter Lage — und ohne sie ist der Lernbereich eingeengt. */
+  octaves: 3,
   onNoteOn: async (note, velocity) => {
     await ensureAudio();
-    clock.noteOn(note, velocity);
+    routeNoteOn(note, velocity);
   },
-  onNoteOff: (note) => clock.noteOff(note),
+  onNoteOff: (note) => routeNoteOff(note),
 });
 
 function updateOctaveLabel() {
@@ -340,6 +350,22 @@ document.addEventListener('keydown', (e) => {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
 
+  /* Bereichswechsel über die Ziffern 1–6. Die Reiter zeigen diese Ziffern an,
+   * also müssen sie auch funktionieren — sonst wäre die Anzeige eine Lüge. */
+  if (/^[1-6]$/.test(e.key)) {
+    const target = AREAS[Number(e.key) - 1];
+    if (target) {
+      e.preventDefault();
+      views.go(target.id);
+      return;
+    }
+  }
+
+  /* Bereichs-Vorrang: GAME/LEARN/RHYTHM/LOOP dürfen Tasten abfangen.
+   * Liefert der Bereich `true`, ist die Taste verarbeitet und die
+   * Standardbehandlung (unten) läuft nicht — die bleibt dadurch unverändert. */
+  if (typeof views !== 'undefined' && views && views.handleKey(e)) return;
+
   if (e.code === 'Space') {
     e.preventDefault();
     togglePlay();
@@ -374,7 +400,7 @@ document.addEventListener('keydown', (e) => {
       : baseNote + KEYMAP[k];
   pressedKeys.set(k, note);
   keyboard.pressExternal(note);
-  ensureAudio().then(() => clock.noteOn(note, 0.82));
+  ensureAudio().then(() => routeNoteOn(note, 0.82));
 });
 
 document.addEventListener('keyup', (e) => {
@@ -383,7 +409,7 @@ document.addEventListener('keyup', (e) => {
   const note = pressedKeys.get(k);
   pressedKeys.delete(k);
   keyboard.releaseExternal(note);
-  clock.noteOff(note);
+  routeNoteOff(note);
 });
 
 window.addEventListener('blur', () => {
@@ -1270,8 +1296,11 @@ const bounceBtn = document.getElementById('bounceBtn');
 const bounceLoops = document.getElementById('bounceLoops');
 let bouncing = false;
 
-async function bounceMix() {
-  if (bouncing) return;
+/**
+ * Mix als WAV aufnehmen. Wird von PLAY (Knopf „Mix ⤓ WAV") und vom LOOP-Bereich
+ * genutzt — ein Codepfad, damit beide dasselbe Ergebnis liefern.
+ */
+async function exportMix({ loops = null, label = 'Mix' } = {}) {
   if (!engine.ctx) {
     toast('Erst „AUDIO STARTEN" – der Mitschnitt braucht laufendes Audio', 'warn');
     return;
@@ -1280,11 +1309,12 @@ async function bounceMix() {
     toast('Mitschnitt wird von diesem Browser nicht unterstützt', 'warn');
     return;
   }
-  const loops = clamp(Number(bounceLoops && bounceLoops.value) || 1, 1, 8);
+  const count = loops != null ? clamp(Number(loops) || 1, 1, 8)
+    : clamp(Number(bounceLoops && bounceLoops.value) || 1, 1, 8);
   const stepsPerLoop = project.song && project.song.enabled ? Math.max(1, project.song.chain.length) : 1;
-  const seconds = mixSeconds(project, loops, { stepsPerLoop });
+  const seconds = mixSeconds(project, count, { stepsPerLoop });
   bouncing = true;
-  const label = bounceBtn ? bounceBtn.textContent : '';
+  const previousLabel = bounceBtn ? bounceBtn.textContent : '';
   if (bounceBtn) bounceBtn.disabled = true;
 
   /* Metronom gehört nicht in den Mix: während des Mitschnitts stumm schalten. */
@@ -1306,7 +1336,7 @@ async function bounceMix() {
     project.metronome = metroWasOn;
     if (bounceBtn) {
       bounceBtn.disabled = false;
-      bounceBtn.textContent = label || 'Mix ⤓ WAV';
+      bounceBtn.textContent = previousLabel || 'Mix ⤓ WAV';
     }
     bouncing = false;
   }
@@ -1321,8 +1351,13 @@ async function bounceMix() {
     toast('WAV-Export fehlgeschlagen: ' + wav.error, 'err');
     return;
   }
-  downloadBlob(wav.blob, safeFilename(`${project.name}-mix`, 'wav'));
-  toast(`Mix als WAV gespeichert (${seconds.toFixed(1)} s) · Transport gestoppt`, 'ok');
+  downloadBlob(wav.blob, safeFilename(`${project.name}-${label}`, 'wav'));
+  toast(`${label} als WAV gespeichert (${seconds.toFixed(1)} s) · Transport gestoppt`, 'ok');
+  return { ok: true, seconds };
+}
+
+async function bounceMix() {
+  return exportMix({ label: 'Mix' });
 }
 
 if (bounceBtn) bounceBtn.addEventListener('click', bounceMix);
@@ -1704,4 +1739,194 @@ window.addEventListener('beforeunload', () => {
 
 console.info('%cSONIC DSP', 'color:#ffb245;font-weight:700', '— Projekt, Spuren und MIDI bereit.');
 
-export { project, engine, clock };
+
+/* ══════════════════════════════════════════════════════════════════════════
+   BEREICHE: LEARN · LOOP · RHYTHM · GAME · IMPRO
+   ----------------------------------------------------------------------
+   Die neuen Bereiche hängen an dieser einen Stelle. Sie bekommen:
+     engine     — dieselbe Audio-Engine (keine zweite)
+     clock      — dieselbe Zeitbasis (AudioContext.currentTime)
+     views      — Navigation, damit sie ihren eigenen Tab bedienen können
+   Eingaben laufen über **einen** Pfad: die Funktion `routeNoteOn`, die von
+   Tastatur, Maus/Touch und MIDI aufgerufen wird. Ein Bereich, der gerade
+   Eingaben braucht, bekommt sie zuerst; PLAY bekommt sie immer.
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* Service Worker: Offline-Betrieb der App-Shell. Nur über http(s) — bei
+ * file:// gibt es keine Registrierung, die App läuft dann trotzdem (nur ohne
+ * Offline-Cache). Fehler werden gemeldet, nicht verschluckt. */
+if (typeof navigator !== 'undefined' && navigator.serviceWorker && location.protocol.startsWith('http')) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch((err) => {
+      console.warn('Service Worker nicht registriert:', err && err.message ? err.message : err);
+    });
+  });
+}
+
+const uiClock = createClock(engine);
+const views = createViews({ doc: document, initial: areaFromHash(), onChange: () => {} });
+
+/**
+ * Spuren für die Bereiche anlegen. Sie sind echte Projektspuren, damit die
+ * Engine sie klanglich behandelt wie jede andere — kein Sonderweg.
+ */
+function ensureAreaTracks(defs) {
+  const map = {};
+  for (const def of defs) {
+    let track = project.tracks.find((t) => t.areaId === def.key);
+    if (!track) {
+      if (project.tracks.length >= LIMITS.maxTracks) {
+        return {
+          ok: false,
+          map,
+          error: `Maximal ${LIMITS.maxTracks} Spuren — bitte eine Spur im Bereich PLAY löschen.`,
+        };
+      }
+      track = createTrack({
+        name: def.name.slice(0, LIMITS.maxTrackName),
+        instrument: def.instrument || 'synth',
+        patchName: def.patchName || 'Init Lead',
+      });
+      track.areaId = def.key;
+      project.tracks.push(track);
+      if (def.patchName) {
+        const preset = PRESETS.find((pr) => pr.name === def.patchName);
+        if (preset) track.patch = buildPatch(preset.patch);
+      }
+      engine.syncTracks();
+      trackList.build();
+      scheduleSave();
+    }
+    map[def.key] = track.id;
+  }
+  return { ok: true, map, error: null };
+}
+
+const learnView = createLearnView({
+  doc: document,
+  engine,
+  clock: uiClock,
+  views,
+  toast,
+  getTrackId: () => (activeTrack() ? activeTrack().id : null),
+});
+
+const loopView = createLoopView({
+  doc: document,
+  engine,
+  clock: uiClock,
+  views,
+  toast,
+  onCreateTracks: (loopTracks) => {
+    const defs = loopTracks.map((t) => ({
+      key: `loop:${t.id}`,
+      name: t.name,
+      instrument: t.instrument,
+      patchName: t.patchName,
+    }));
+    return ensureAreaTracks(defs);
+  },
+  onExportProject: (exported) => {
+    /* Als Projekt-JSON herunterladen — dasselbe Format wie „Projekt speichern",
+     * damit die Datei hier und im PLAY-Bereich gleich behandelt wird. */
+    const json = JSON.stringify(exported, null, 2);
+    downloadBlob(new Blob([json], { type: 'application/json' }), `${safeFilename(exported.name || 'loop')}.json`);
+    toast(`Loop exportiert: ${exported.tracks.length} Spuren`, 'ok');
+  },
+  onExportMix: async (station) => {
+    await exportMix({ loops: 2, label: 'Loop-Mix' });
+    void station;
+  },
+});
+
+const rhythmView = createRhythmView({
+  doc: document,
+  engine,
+  clock: uiClock,
+  views,
+  toast,
+  getTrackId: () => (activeTrack() ? activeTrack().id : null),
+  onResult: (result) => {
+    /* Fortschritt für die Lernstufe „Rhythmus und Timing" mitschreiben —
+     * dieselbe Bewertung, derselbe Speicher. */
+    if (result && !result.memory) {
+      learnView.recordExternal('timing', result.precision);
+    }
+  },
+});
+
+const gameView = createGameView({
+  doc: document,
+  engine,
+  clock: uiClock,
+  views,
+  toast,
+  getTrackId: () => (activeTrack() ? activeTrack().id : null),
+});
+
+const improView = createImproView({
+  doc: document,
+  engine,
+  clock: uiClock,
+  views,
+  toast,
+  getTrackIds: () => {
+    const r = ensureAreaTracks([
+      { key: 'impro:chords', name: 'Impro Chords', patchName: 'Drift Pad' },
+      { key: 'impro:bass', name: 'Impro Bass', patchName: 'Sub Bass' },
+      { key: 'impro:drums', name: 'Impro Drums', instrument: 'drums', patchName: 'Noise Hat' },
+    ]);
+    if (!r.ok) return { ok: false, error: r.error };
+    return { ok: true, chords: r.map['impro:chords'], bass: r.map['impro:bass'], drums: r.map['impro:drums'] };
+  },
+});
+
+/**
+ * Zentraler Eingabepfad für Noten. Reihenfolge:
+ *   1. LOOP (Aufnahme) — braucht jede Note, wenn aufgenommen wird
+ *   2. LEARN / GAME / IMPRO (je nach aktivem Bereich)
+ *   3. PLAY (immer)
+ *
+ * „Immer PLAY" ist Absicht: Wer im Lernbereich spielt, soll den Klang hören.
+ * Der Bereich entscheidet nur, ob die Note *zusätzlich* bewertet wird.
+ */
+function routeNoteOn(note, velocity) {
+  const area = views.current;
+  if (area === 'loop') loopView.noteOn(note, velocity);
+  else if (area === 'learn') learnView.noteOn(note, velocity);
+  else if (area === 'game') gameView.noteOn(note, velocity);
+  else if (area === 'impro') improView.noteOn(note, velocity);
+
+  clock.noteOn(note, velocity);
+}
+
+function routeNoteOff(note) {
+  const area = views.current;
+  if (area === 'loop') loopView.noteOff(note);
+  else if (area === 'learn') learnView.noteOff(note);
+  clock.noteOff(note);
+}
+
+/* Tastatur der Bereiche: dieselbe Optik wie unter PLAY, eigene Instanz. */
+const learnKeyboard = createKeyboard(document.getElementById('learnKeys'), {
+  base: 60,
+  octaves: 2,
+  onNoteOn: (note, velocity) => {
+    ensureAudio().then(() => routeNoteOn(note, velocity));
+  },
+  onNoteOff: (note) => routeNoteOff(note),
+});
+learnView.attachKeyboard(learnKeyboard);
+
+/**
+ * Bereichswechsel: Tastatur-Belegung anpassen. Im GAME-Bereich spielt die
+ * Tastatur in der Oktave des aktuellen Spielers — das ist der einzige Bereich,
+ * der die Lage automatisch verschiebt.
+ */
+views.onChange((area) => {
+  /* Die PLAY-Tastatur gehört zum PLAY-Bereich; die Bereiche haben eigene. */
+  const keybed = document.querySelector('.keybed');
+  if (keybed) keybed.hidden = area !== 'play';
+});
+
+export { project, engine, clock, views, learnView, loopView, rhythmView, gameView, improView };

@@ -1,0 +1,502 @@
+/* Sonic DSP — Octave Duel: Spielsitzung
+ * ----------------------------------------------------------------------------
+ * Reine Zustandsmaschine. Kein DOM, kein Audio, keine eigene Zeitquelle —
+ * die Zeit kommt von außen (`now()`), damit Tests deterministisch laufen und
+ * die App die Audio-Zeit verwenden kann.
+ *
+ * Ablauf einer Runde:
+ *   listening  → die Melodie wird vorgespielt
+ *   playing    → Spieler X ist dran
+ *   judging    → Auswertung (kurz, damit die UI den Zwischenstand zeigen kann)
+ *   → nächster Spieler … → `roundEnd` → nächste Runde
+ *
+ * Die Spielreihenfolge wird **zu Beginn jeder Runde** neu berechnet: der
+ * Führende zuerst, der Letzte zuletzt. Der Letzte bekommt den Ausgleich
+ * (siehe `scoring.handicapFor`) und optional eine Wiederholung.
+ */
+
+import { generateMelody, matchNotes } from './melody.js';
+import {
+  scoreAttempt,
+  rankPlayers,
+  handicapFor,
+  gapToLeader,
+  clampMode,
+  MODE_POINTS,
+} from './scoring.js';
+ './theory.js';
+
+/** Oktaven für bis zu 8 Spieler. MIDI 36–47 (C2) … 96–107 (C7). */
+export const OCTAVE_RANGES = [
+  { index: 2, low: 36, high: 47, label: 'C2–B2' },
+  { index: 3, low: 48, high: 59, label: 'C3–B3' },
+  { index: 4, low: 60, high: 71, label: 'C4–B4' },
+  { index: 5, low: 72, high: 83, label: 'C5–B5' },
+  { index: 6, low: 84, high: 95, label: 'C6–B6' },
+  { index: 7, low: 96, high: 107, label: 'C7–B7' },
+  { index: 1, low: 24, high: 35, label: 'C1–B1' },
+  { index: 8, low: 108, high: 119, label: 'C8–B8' },
+];
+
+/**
+ * Verteilt Oktaven so, dass möglichst wenige Spieler in derselben Lage sind
+ * und die Lagen nicht direkt benachbart kollidieren. Bei 8 Spielern ist jede
+ * Oktave genau einmal vergeben.
+ */
+export function assignOctaves(count) {
+  const n = Math.max(2, Math.min(8, Math.round(count)));
+  /* Reihenfolge der Oktaven: bei zwei Spielern C4 und C3, bei drei C5/C4/C3.
+   * Die Auswahl ist so sortiert, dass die *mittleren* Lagen zuerst besetzt
+   * werden — tiefe und hohe Oktaven sind für Anfänger schwerer zu treffen und
+   * kommen erst bei vielen Spielern dazu. */
+  const order = [4, 3, 5, 2, 6, 1, 7, 8];
+  const picked = order.slice(0, n).sort((a, b) => b - a);
+  return picked.map((octave, i) => {
+    const range = OCTAVE_RANGES.find((r) => r.index === octave) || OCTAVE_RANGES[2];
+    return { ...range, seat: i };
+  });
+}
+
+export const GAME_MODES = {
+  melodyMemory: {
+    id: 'melodyMemory',
+    label: 'Melody Memory',
+    hint: 'Melodie hören, dann aus dem Gedächtnis nachspielen.',
+    listens: 2,
+    showNotes: false,
+  },
+  speed: {
+    id: 'speed',
+    label: 'Speed Challenge',
+    hint: 'Kurze Melodie, schnelles Tempo – Punkte für Tempo und Treffer.',
+    listens: 1,
+    showNotes: false,
+    bpmBoost: 1.5,
+  },
+  rhythm: {
+    id: 'rhythm',
+    label: 'Rhythm Duel',
+    hint: 'Achte auf die Zeitpunkte – Timing zählt doppelt.',
+    listens: 2,
+    showNotes: true,
+  },
+  reverse: {
+    id: 'reverse',
+    label: 'Reverse Melody',
+    hint: 'Die Melodie rückwärts nachspielen.',
+    listens: 2,
+    showNotes: false,
+    reverse: true,
+  },
+  callResponse: {
+    id: 'callResponse',
+    label: 'Call and Response',
+    hint: 'Der Call kommt, die Antwort spielst du – gleiche Töne, deine Oktave.',
+    listens: 1,
+    showNotes: false,
+    alternating: true,
+  },
+  team: {
+    id: 'team',
+    label: 'Team Challenge',
+    hint: 'Punkte werden geteilt – gemeinsam gegen die Aufgabe.',
+    listens: 2,
+    showNotes: true,
+    team: true,
+  },
+};
+
+export const GAME_MODE_IDS = Object.keys(GAME_MODES);
+
+/**
+ * Baut eine Spielsitzung.
+ *
+ * @param {object} o
+ * @param {number} o.players    2–8
+ * @param {string} o.mode       Schlüssel aus GAME_MODES
+ * @param {number} o.difficulty 1–5
+ * @param {string} o.scaleId
+ * @param {number} o.rootPc
+ * @param {number} o.rounds     geplante Rundenzahl
+ * @param {number} o.bpm
+ * @param {number} o.seed
+ * @param {string[]} o.names    optional Spielernamen
+ */
+export function createGame({
+  players = 2,
+  mode = 'melodyMemory',
+  difficulty = 2,
+  scaleId = 'major',
+  rootPc = 0,
+  rounds = 5,
+  bpm = 100,
+  seed = 1,
+  names = [],
+  assists = true,
+} = {}) {
+  const count = Math.max(2, Math.min(8, Math.round(players)));
+  const octaves = assignOctaves(count);
+  const seats = octaves.map((o, i) => ({
+    id: `p${i + 1}`,
+    seat: i,
+    name: (names[i] && String(names[i]).slice(0, 16)) || `Spieler ${i + 1}`,
+    octave: o.index,
+    low: o.low,
+    high: o.high,
+    octaveLabel: o.label,
+    points: 0,
+    attempts: 0,
+    lastScore: 0,
+    history: [],
+  }));
+
+  return {
+    version: 1,
+    mode: clampMode(mode),
+    modeLabel: GAME_MODES[clampMode(mode)].label,
+    difficulty: Math.max(1, Math.min(5, Math.round(difficulty))),
+    scaleId,
+    rootPc,
+    bpm,
+    rounds: Math.max(1, Math.min(20, Math.round(rounds))),
+    round: 0,
+    seed,
+    assists: !!assists,
+    players: seats,
+    phase: 'idle',
+    order: seats.map((s) => s.id),
+    turn: 0,
+    roundPlan: null,
+    melody: null,
+    attempts: [],
+    log: [],
+    startedAt: null,
+  };
+}
+
+/**
+ * Gibt den Zug für den aktuellen Spieler frei.
+ *
+ * Trennung von `startRound` und `startTurn` ist Absicht: Zwischen „Melodie
+ * wird vorgespielt" und „jetzt spielst du" muss die App die Vorspielzeit
+ * einplanen. Erst mit `startTurn` werden Eingaben angenommen — sonst würde
+ * ein Nachspielen während des Vorspielens als Versuch gezählt.
+ */
+export function startTurn(game) {
+  if (!game) return null;
+  /* Bereits freigegeben (Folgespieler einer Runde) → unverändert zurückgeben. */
+  if (game.phase === 'playing') return currentPlayer(game);
+  if (game.phase !== 'listen') return null;
+  game.phase = 'playing';
+  game.roundPlan.startedAt = null;
+  return currentPlayer(game);
+}
+
+/** Aktueller Spieler (oder null, wenn nicht in `playing`). */
+export function currentPlayer(game) {
+  if (!game || game.phase !== 'playing') return null;
+  const id = game.order[game.turn];
+  return game.players.find((p) => p.id === id) || null;
+}
+
+/**
+ * Startet eine Runde: berechnet Reihenfolge, erzeugt die Melodie.
+ *
+ * Die Melodie wird in der **mittleren** Oktave der Sitzung erzeugt und für
+ * jeden Spieler in dessen Oktave transponiert. Dadurch ist die Aufgabe für
+ * alle identisch, klingt aber jeweils passend.
+ */
+export function startRound(game, { seed } = {}) {
+  if (!game) return null;
+  const roundIndex = game.round + 1;
+  const roundSeed = seed != null ? seed : (game.seed * 7919 + roundIndex * 104729) >>> 0;
+
+  const ranked = rankPlayers(game.players.map((p) => ({
+    id: p.id,
+    name: p.name,
+    points: p.points,
+    accuracy: p.attempts ? p.history.reduce((a, h) => a + h.accuracy, 0) / p.attempts : 0,
+    meanTimingError: p.attempts ? p.history.reduce((a, h) => a + (h.meanTimingError ?? 0), 0) / p.attempts : null,
+    difficulty: game.difficulty,
+    seat: p.seat,
+  })));
+
+  /* Reihenfolge: Führender zuerst, Letzter zuletzt. In Runde 1 ist noch
+   * nichts gespielt — dann gilt die Sitzordnung (deterministisch). */
+  const order = roundIndex === 1
+    ? game.players.slice().sort((a, b) => a.seat - b.seat).map((p) => p.id)
+    : ranked.map((p) => p.id);
+
+  /* Ausgleich für den Letzten dieser Runde. */
+  const leader = ranked[0];
+  const last = ranked[ranked.length - 1];
+  const handicap = roundIndex === 1 ? 0 : handicapFor({
+    players: game.players.length,
+    rank: game.players.length - 1,
+    gapRatio: last && leader ? gapToLeader(last, leader) : 0,
+  });
+
+  const mode = GAME_MODES[game.mode];
+  const slots = 4 + game.difficulty * 2;
+  const centralOctave = 4;
+  const melody = generateMelody({
+    seed: roundSeed,
+    difficulty: game.difficulty,
+    scaleId: game.scaleId,
+    rootPc: game.rootPc,
+    rootMidi: (centralOctave + 1) * 12 + game.rootPc,
+    slots,
+  });
+
+  const playable = mode.reverse ? reverseMelody(melody) : melody;
+
+  game.round = roundIndex;
+  game.order = order;
+  game.turn = 0;
+  game.phase = 'listen';
+  game.melody = playable;
+  game.roundPlan = {
+    round: roundIndex,
+    seed: roundSeed,
+    order,
+    handicap,
+    handicapFor: last ? last.id : null,
+    extraTry: handicap >= 0.2,
+    bpm: mode.bpmBoost ? Math.round(game.bpm * mode.bpmBoost) : game.bpm,
+    listens: mode.listens,
+    showNotes: mode.showNotes,
+    melody: playable,
+  };
+  game.attempts = [];
+  return game.roundPlan;
+}
+
+/** Melodie rückwärts (für den Reverse-Modus). */
+export function reverseMelody(melody) {
+  const notes = melody.notes.slice().reverse();
+  let slot = 0;
+  const out = notes.map((n) => {
+    const o = { ...n, slot };
+    slot += n.dur;
+    return o;
+  });
+  return { ...melody, notes: out, slots: slot };
+}
+
+/**
+ * Erwartete Noten für einen Spieler — transponiert in dessen Oktave.
+ * Rückgabe: [{ midi, time }] mit `time` in Sekunden ab Start der Aufgabe.
+ */
+export function expectedForPlayer(game, playerId, { startTime = 0, slotSeconds = null } = {}) {
+  const player = game.players.find((p) => p.id === playerId);
+  if (!player || !game.melody) return [];
+  const slotSec = slotSeconds != null ? slotSeconds : 60 / (game.roundPlan?.bpm || game.bpm) / 2;
+
+  /* Ziel-Oktave: Grundton der Melodie in die Oktave des Spielers legen. */
+  const melodyRoot = game.melody.notes.length ? game.melody.notes[0].midi : 60;
+  const targetLow = player.low + (game.rootPc % 12);
+  const shiftOctaves = Math.round((targetLow - (melodyRoot - (melodyRoot % 12) + (game.rootPc % 12))) / 12);
+
+  return game.melody.notes.map((n) => ({
+    midi: n.midi + shiftOctaves * 12,
+    time: startTime + n.slot * slotSec,
+    dur: n.dur * slotSec,
+    slot: n.slot,
+  }));
+}
+
+/**
+ * Spielt ein Versuch ein und wertet ihn aus.
+ *
+ * Wird **während** des Spielens aufgerufen (Note für Note), weil die App die
+ * echte Eingabezeit braucht. Die Zeit kommt vom Aufrufer.
+ */
+export function beginAttempt(game) {
+  const player = currentPlayer(game);
+  if (!player) return null;
+  const attempt = {
+    playerId: player.id,
+    round: game.round,
+    notes: [],
+    startedAt: game.roundPlan ? game.roundPlan.startedAt ?? null : null,
+  };
+  game.attempts.push(attempt);
+  game.phase = 'playing';
+  return attempt;
+}
+
+/** Eine gespielte Note im laufenden Versuch festhalten. */
+export function recordNote(game, { midi, time }) {
+  const attempt = game.attempts[game.attempts.length - 1];
+  if (!attempt || game.phase !== 'playing') return null;
+  const note = { midi, time };
+  attempt.notes.push(note);
+  return note;
+}
+
+/**
+ * Versuch abschließen und bewerten.
+ *
+ * `startTime` = Zeitpunkt, zu dem die Aufgabe (nach dem Vorspielen) begann.
+ * Standard: die Zeit der ersten gespielten Note. Das ist bewusst großzügig —
+ * wer später anfängt, wird nicht dafür bestraft, dass er gewartet hat; die
+ * *relativen* Abstände zählen.
+ */
+export function finishAttempt(game, { startTime = null, assignedStart = null } = {}) {
+  if (!game) return null;
+  const player = currentPlayer(game);
+  const attempt = game.attempts[game.attempts.length - 1];
+  if (!player || !attempt) return null;
+
+  if (!attempt.notes.length) {
+    const zero = scoreAttempt({
+      mode: game.mode,
+      evaluation: { total: 1, counts: { correct: 0, late: 0, near: 0, wrong: 0, missing: 1 } },
+      difficulty: game.difficulty,
+      bpm: game.roundPlan?.bpm || game.bpm,
+      assisted: game.assists,
+    });
+    /* `empty` markiert „nichts gespielt" für die Anzeige. `result` muss
+     * mitgegeben werden — sonst greift commitAttempt auf `undefined.total` zu
+     * und der Versuch stürzt ab, statt mit 0 Punkten zu enden. */
+    attempt.result = { ...zero, empty: true };
+    attempt.evaluation = { counts: { correct: 0, late: 0, near: 0, wrong: 0, missing: 1 }, hitRate: 0, meanTimingError: null };
+    return commitAttempt(game, player, attempt, {
+      accuracy: 0,
+      meanTimingError: null,
+      evaluation: attempt.evaluation,
+      result: attempt.result,
+    });
+  }
+
+  /* Bezugszeit: die erste gespielte Note. `assignedStart` (falls die App eine
+   * feste Startzeit vorgab) wird nur genutzt, wenn er gesetzt ist. */
+  const base = startTime != null ? startTime : attempt.notes[0].time;
+  const played = attempt.notes.map((n) => ({ midi: n.midi, time: n.time - base }));
+  const expected = expectedForPlayer(game, player.id, { startTime: 0 });
+
+  const evaluation = matchNotes(played, expected);
+  const handicap = game.roundPlan && game.roundPlan.handicapFor === player.id
+    ? game.roundPlan.handicap
+    : 0;
+
+  const result = scoreAttempt({
+    mode: game.mode,
+    evaluation,
+    difficulty: game.difficulty,
+    bpm: game.roundPlan?.bpm || game.bpm,
+    handicap,
+    octaves: game.players.length,
+    assisted: game.assists,
+  });
+
+  attempt.evaluation = evaluation;
+  attempt.result = result;
+  return commitAttempt(game, player, attempt, {
+    accuracy: evaluation.hitRate,
+    meanTimingError: evaluation.meanTimingError,
+    evaluation,
+    result,
+  });
+}
+
+function commitAttempt(game, player, attempt, stats) {
+  player.points += stats.result.total;
+  player.attempts += 1;
+  player.lastScore = stats.result.total;
+  player.history.push({
+    round: game.round,
+    points: stats.result.total,
+    accuracy: stats.accuracy,
+    meanTimingError: stats.meanTimingError,
+    handicapBonus: stats.result.breakdown.handicapBonus,
+  });
+
+  game.log.push({
+    round: game.round,
+    playerId: player.id,
+    playerName: player.name,
+    points: stats.result.total,
+    accuracy: stats.accuracy,
+    meanTimingError: stats.meanTimingError,
+    breakdown: stats.result.breakdown,
+  });
+
+  game.phase = 'judge';
+  return {
+    player,
+    result: stats.result,
+    evaluation: stats.evaluation || null,
+    /** Der Zug ist ausgewertet, aber noch nicht weitergeschaltet. Die UI ruft
+     *  `advanceTurn`, wenn sie den Zwischenstand gezeigt hat. */
+    canAdvance: true,
+  };
+}
+
+/**
+ * Schaltet zum nächsten Spieler oder beendet die Runde.
+ *
+ * Nach dem Weiterschalten steht die Phase auf `listen`: Die UI spielt die
+ * Aufgabe für den nächsten Spieler vor und ruft dann `startTurn`. Erst dort
+ * werden Eingaben angenommen. Dadurch kann kein Ton „zwischen den Zügen" in
+ * einen fremden Versuch rutschen.
+ *
+ * Rückgabe: { roundOver, gameOver, nextPlayerId, standings }
+ */
+export function advanceTurn(game) {
+  if (!game) return { roundOver: true, gameOver: true };
+  game.turn += 1;
+  if (game.turn < game.order.length) {
+    const nextId = game.order[game.turn];
+    game.phase = 'listen';
+    const player = game.players.find((p) => p.id === nextId) || null;
+    return { roundOver: false, gameOver: false, nextPlayerId: nextId, nextPlayer: player };
+  }
+  game.phase = 'roundEnd';
+  const standings = standingsOf(game);
+  const gameOver = game.round >= game.rounds;
+  return { roundOver: true, gameOver, nextPlayerId: null, standings };
+}
+
+/** Rückwärtskompatibler Name (ältere Aufrufer). */
+export const nextTurn = advanceTurn;
+
+/** Rangliste der Sitzung (mit Gleichstandsregeln). */
+export function standingsOf(game) {
+  return rankPlayers(game.players.map((p) => {
+    const avgAcc = p.history.length ? p.history.reduce((a, h) => a + h.accuracy, 0) / p.history.length : 0;
+    const timings = p.history.map((h) => h.meanTimingError).filter((v) => v != null);
+    const meanTiming = timings.length ? timings.reduce((a, b) => a + b, 0) / timings.length : null;
+    const bonus = p.history.reduce((a, h) => a + (h.handicapBonus || 0), 0);
+    return {
+      id: p.id,
+      name: p.name,
+      points: p.points,
+      accuracy: avgAcc,
+      meanTimingError: meanTiming,
+      difficulty: game.difficulty,
+      seat: p.seat,
+      octaveLabel: p.octaveLabel,
+      handicapBonus: bonus,
+    };
+  }));
+}
+
+/** Sitzung beenden und Ergebnis zusammenfassen. */
+export function finishGame(game) {
+  if (!game) return null;
+  game.phase = 'finished';
+  const standings = standingsOf(game);
+  return {
+    mode: game.modeLabel,
+    rounds: game.round,
+    difficulty: game.difficulty,
+    standings,
+    winner: standings[0] ? standings[0].name : null,
+    log: game.log.slice(),
+    /** War der Sieg durch Gleichstand entschieden? Wichtig für die Ehrlichkeit. */
+    decidedByTieBreak: standings.length > 1 && standings[0].points === standings[1].points,
+  };
+}
+
+export { MODE_POINTS, scoreAttempt, rankPlayers };
