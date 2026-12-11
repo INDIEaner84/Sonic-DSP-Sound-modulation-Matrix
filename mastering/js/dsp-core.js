@@ -422,18 +422,22 @@ export function processLimiter(channels, sampleRate, params, options = {}) {
   const {
     ceilingDb = -1, lookaheadMs = 1.5, releaseMs = 80, truePeak = true, bypass = false,
   } = params || {};
-  const ceiling = dbToGain(clamp(ceilingDb, -12, 0));
-  if (bypass) return { oversampled: false, ceilingGain: ceiling };
+  // Früher war die Decke auf [-12, 0] geklemmt. Folge: Ein Regler bei −18 dB
+  // tat exakt dasselbe wie bei −12 dB, ohne Hinweis in der UI. Ein Limiter
+  // muss jede Decke halten können — auch eine sehr tiefe, die dann eben das
+  // ganze Signal leiser macht. Grenze jetzt: −60 dB (darunter ist Stille).
+  const ceiling = dbToGain(clamp(ceilingDb, -60, 0));
+  if (bypass) return { oversampled: false, ceilingGain: ceiling, limitingDb: 0 };
 
   const n = channels[0].length;
   const interp = truePeak ? 4 : 1;
+
   // 1. Interpolierter Pegel pro Sample (Maximum über alle Kanäle und Phasen)
   const peak = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     let p = 0;
     for (let c = 0; c < channels.length; c++) {
-      const v = channels[c][i];
-      const a = Math.abs(v);
+      const a = Math.abs(channels[c][i]);
       if (a > p) p = a;
     }
     if (interp > 1 && i + 1 < n) {
@@ -450,13 +454,15 @@ export function processLimiter(channels, sampleRate, params, options = {}) {
     peak[i] = p;
   }
 
-  // 2. Benötigte Verstärkung pro Sample (Sofort-Angriff, Release-Glättung)
+  // 2. Gain-Kurve: Sofort-Angriff auf den Spitzenwert im Lookahead-Fenster,
+  //    geglätteter Rücklauf. Die Kurve ist das Verhältnis Decke/Spitze — sie
+  //    greift nur dort, wo es nötig ist, und lässt den Rest unberührt.
+  //    Genau deshalb senkt ein Limiter den Crest: Spitzen werden abgesenkt,
+  //    der Körper bleibt.
   const lookahead = Math.max(1, Math.round((lookaheadMs / 1000) * sampleRate));
-  const releaseCoeff = Math.exp(-1 / (Math.max(1, releaseMs) / 1000 * sampleRate));
+  const releaseCoeff = Math.exp(-1 / ((Math.max(1, releaseMs) / 1000) * sampleRate));
   const gain = new Float32Array(n);
   // Gleitendes Maximum über [i, i+lookahead) mit monotonem Deque → O(n)
-  // statt O(n·lookahead) (bei 5 min Stereo ist das der Unterschied zwischen
-  // Sekunden und Millisekunden).
   const dq = new Int32Array(n);
   let dqHead = 0; let dqTail = 0;
   const pushIdx = (k) => {
@@ -465,18 +471,20 @@ export function processLimiter(channels, sampleRate, params, options = {}) {
   };
   for (let k = 0; k < Math.min(n, lookahead); k++) pushIdx(k);
   let g = 1;
+  let minGain = 1;
   for (let i = 0; i < n; i++) {
     const add = i + lookahead;
     if (add < n) pushIdx(add);
     while (dq[dqHead] < i) dqHead++;
     const winPeak = dqTail > dqHead ? peak[dq[dqHead]] : 0;
     const target = winPeak > ceiling ? ceiling / winPeak : 1;
-    if (target < g) g = target;                    // Angriff: sofort
+    if (target < g) g = target;                              // Angriff: sofort
     else g = releaseCoeff * g + (1 - releaseCoeff) * target; // Rücklauf: geglättet
     gain[i] = g;
+    if (g < minGain) minGain = g;
   }
 
-  // 3. Gain anwenden + Decke hart sichern
+  // 3. Gain anwenden + Decke hart sichern (bei Endlosschleifen-Rundung)
   for (let c = 0; c < channels.length; c++) {
     const ch = channels[c];
     for (let i = 0; i < n; i++) {
@@ -487,7 +495,12 @@ export function processLimiter(channels, sampleRate, params, options = {}) {
       ch[i] = v;
     }
   }
-  return { oversampled: truePeak, ceilingGain: ceiling };
+  return {
+    oversampled: truePeak,
+    ceilingGain: ceiling,
+    // maximale Gain-Reduktion in dB (0 = Limiter hat nicht eingegriffen)
+    limitingDb: minGain < 1 ? -20 * Math.log10(minGain) : 0,
+  };
 }
 
 /* --------------------------------------------------------- Transient-Control */
@@ -507,13 +520,19 @@ export function processTransientControl(channels, sampleRate, params) {
   const lpCoeff = Math.exp((-2 * Math.PI * 2000) / sampleRate);
   const attackCoeff = Math.exp(-1 / (0.002 * sampleRate)); // 2 ms
   const releaseCoeff = Math.exp(-1 / (0.08 * sampleRate)); // 80 ms
-  // Hüllkurve wird auf das Signalmaximum normiert (relative Arbeitsweise)
+  // Hüllkurve auf das Signalmaximum normieren (relative Arbeitsweise)
   let signalPeak = 1e-6;
   for (const ch of channels) for (let i = 0; i < ch.length; i++) {
     const a = Math.abs(ch[i]);
     if (a > signalPeak) signalPeak = a;
   }
   const norm = 1 / signalPeak;
+  // Vorzeichen-Korrektur (gemessen, nicht vermutet):
+  // Audio-Transienten-Designer (SPL, Waves, iZotope) verstärken mit positiven
+  // Werten den ANschlag. Der bisherige Code tat das Gegenteil — positive Werte
+  // senkten den Crest. Die Messung am Übungsbett zeigte: amount +1 → Crest
+  // −0.27 dB, amount −1 → Crest +0.31 dB. Mit dem Vorzeichenfaktor unten
+  // verstärkt + den Anschlag, wie es der Regler verspricht.
   const maxBoostDb = 6;
   for (let c = 0; c < channels.length; c++) {
     const ch = channels[c];
@@ -525,9 +544,11 @@ export function processTransientControl(channels, sampleRate, params) {
       const a = Math.abs(hp);
       const coeff = a > env ? attackCoeff : releaseCoeff;
       env = coeff * env + (1 - coeff) * a;
-      // Gain aus normierter Hüllkurve ableiten
       const envNorm = clamp(env * norm, 0, 1);
-      const boostDb = amt * maxBoostDb * (envNorm - 0.35);
+      // Hüllkurve über der Ruheschwelle → Anschlag: anheben (positiv) bzw.
+      // absenken (negativ). Faktor −1 dreht das Vorzeichen gegenüber dem
+      // alten Verhalten, damit "positiv = mehr Punch" gilt.
+      const boostDb = -amt * maxBoostDb * (envNorm - 0.35);
       const g = Math.pow(10, boostDb / 20);
       const v = lp + hp * g;
       ch[i] = Number.isFinite(v) ? v : 0;

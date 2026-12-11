@@ -20,6 +20,7 @@ import { decodeAudioFile, describeImport, estimateMemory, browserDecoderAvailabl
 import { loadSettings, saveSettings, saveProject, listProjects, deleteProject, savePreset, listPresets, deletePreset, storageStatus, requestPersistence, clearEmbeddedAudio, exportBackup } from './storage.js';
 import { buildReport, reportToMarkdown, downloadText } from './report.js';
 import { Player, loudnessMatch } from './player.js';
+import { createTutorial } from './tutorial.js';
 import {
   drawWaveform, computeWaveformPeaks, drawSpectrum, drawLoudness, drawDynamics,
   drawCorrelation, drawBeatGrid, drawStructure, drawChroma, drawGainReduction,
@@ -87,7 +88,7 @@ function fmtBytes(b) {
 
 /* ══════════════════════════════════════════════════════ Navigation ══════ */
 
-const VIEWS = ['studio', 'analyse', 'mastering', 'reference', 'music', 'projects', 'presets', 'settings'];
+const VIEWS = ['studio', 'analyse', 'mastering', 'reference', 'music', 'lernen', 'projects', 'presets', 'settings'];
 
 function showView(name) {
   if (!VIEWS.includes(name)) return;
@@ -104,6 +105,7 @@ function showView(name) {
   if (name === 'analyse') renderAnalysis();
   if (name === 'mastering') renderMastering();
   if (name === 'reference') renderReference();
+  if (name === 'lernen') renderTutorial();
   if (name === 'music') renderMusic();
   if (name === 'studio') renderStudio();
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1243,6 +1245,8 @@ function renderSettings() {
 
 async function persistSettings() {
   state.settings = await saveSettings({
+    // tutorialProgress NICHT mitschreiben: saveSettings mergt, aber ein
+    // explizites Feld hier würde den gespeicherten Fortschritt überschreiben.
     exportProfile: $('setExportProfile').value,
     targetLufs: Number($('setLufs').value),
     truePeakDb: Number($('setCeiling').value),
@@ -1254,6 +1258,44 @@ async function persistSettings() {
   setTimeout(() => { $('settingsStatus').textContent = ''; }, 2500);
   $('abMatch').checked = state.settings.abLoudnessMatch !== false;
   synthExportNote();
+}
+
+/* ══════════════════════════════════════════════════════════ Lernmodus ══ */
+
+let tutorial = null;
+
+/**
+ * Startet den Lernmodus. Der Fortschritt liegt in den Einstellungen
+ * (IndexedDB), damit er einen Reload überlebt — ohne dass Audiodaten
+ * gespeichert werden.
+ */
+function renderTutorial() {
+  if (tutorial) { tutorial.render(); return; }
+  tutorial = createTutorial($('tutorialRoot'), {
+    store: {
+      get: () => state.settings,
+      set: async (patch) => {
+        try {
+          state.settings = await saveSettings(patch);
+        } catch { /* Fortschritt ist Komfort */ }
+      },
+    },
+    onPlay: (channels, sampleRate) => {
+      // Hörprobe geht in denselben Player wie das Mastering — keine zweite
+      // Audio-Pipeline, keine zweite Lautstärkekalibrierung.
+      try {
+        player.setAudio(channels, sampleRate);
+        state.source = 'original';
+        player.play(0);
+        $('playBtn').textContent = '❚❚';
+        toast('Hörprobe läuft — im Studio-Tab ist dieselbe Wiedergabe sichtbar');
+      } catch (err) {
+        toast(`Wiedergabe nicht möglich: ${err.message}`, true);
+      }
+    },
+    toast,
+  });
+  tutorial.start();
 }
 
 /* ══════════════════════════════════════════════════════ Export-Hinweise ══ */
@@ -1458,7 +1500,7 @@ function wireGlobal() {
       case 'e': if (state.audio) showView('studio'); $('exportBtn').focus(); break;
       case 'escape': if (dlg.open) dlg.close(); break;
       default:
-        if (/^[1-8]$/.test(e.key)) showView(VIEWS[Number(e.key) - 1]);
+        if (/^[1-9]$/.test(e.key)) showView(VIEWS[Number(e.key) - 1]);
     }
   });
 

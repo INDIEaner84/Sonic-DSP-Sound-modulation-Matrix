@@ -235,3 +235,5 @@ Test etwas aussagt").
 | `docs/DEPENDENCY_AUDIT.md` | Abhängigkeiten, Sicherheit, Datenflüsse |
 | `docs/ABSCHLUSSBERICHT.md` | Dieses Dokument |
 | `docs/OPEN-SOURCE-STRATEGIE.md` | Bilanz aller geprüften Fremdprojekte: eingebunden, selbst gebaut, abgelehnt, extern blockiert |
+| `docs/LERNMODUS.md` | Didaktik, Messwerte je Lektion, gefundene DSP-Fehler |
+| `LICENSE` | MIT-Lizenz (Entscheidung des Rechteinhabers) |

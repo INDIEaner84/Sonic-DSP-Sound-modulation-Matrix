@@ -3,6 +3,8 @@
   "version": "0.4.0",
   "private": true,
   "description": "Polyphoner Web-Audio-Synthesizer mit Modulationsmatrix, Loop-Recorder, Spuren und MIDI-Export",
+  "license": "MIT",
+  "author": "Indieaner",
   "scripts": {
     "start": "node server.cjs",
     "dev": "node server.cjs",

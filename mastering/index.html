@@ -43,6 +43,7 @@
   <button role="tab" class="tab" data-view="mastering" aria-selected="false">Mastering</button>
   <button role="tab" class="tab" data-view="reference" aria-selected="false">Reference</button>
   <button role="tab" class="tab" data-view="music" aria-selected="false">Music Intelligence</button>
+  <button role="tab" class="tab" id="tab-lernen" data-view="lernen" aria-selected="false">Lernen</button>
   <button role="tab" class="tab" data-view="projects" aria-selected="false">Projekte</button>
   <button role="tab" class="tab" data-view="presets" aria-selected="false">Presets</button>
   <button role="tab" class="tab" data-view="settings" aria-selected="false">Einstellungen</button>
@@ -332,6 +333,13 @@
     </div>
   </section>
 
+  <!-- ═════════════════════════════════════════════════════════ LERNEN -->
+  <section class="view" id="view-lernen" role="tabpanel" aria-labelledby="tab-lernen">
+    <div id="tutorialRoot">
+      <p class="fineprint">Lernmodus wird geladen …</p>
+    </div>
+  </section>
+
   <!-- ═════════════════════════════════════════════════════════ PROJEKTE -->
   <section class="view" id="view-projects" role="tabpanel">
     <section class="panel">
@@ -423,7 +431,7 @@
     <tr><td><kbd>A</kbd></td><td>Zwischen Original und Master umschalten</td></tr>
     <tr><td><kbd>M</kbd></td><td>Mastering starten</td></tr>
     <tr><td><kbd>E</kbd></td><td>Export öffnen</td></tr>
-    <tr><td><kbd>1</kbd>–<kbd>8</kbd></td><td>Ansicht wechseln</td></tr>
+    <tr><td><kbd>1</kbd>–<kbd>9</kbd></td><td>Ansicht wechseln</td></tr>
     <tr><td><kbd>Esc</kbd></td><td>Dialog schließen</td></tr>
   </table>
   <p class="fineprint">Alle Verarbeitung ist lokal und deterministisch. Originaldateien werden nicht verändert.</p>

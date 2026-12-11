@@ -25,6 +25,7 @@ http://localhost:3000/mastering/
 | Music Intelligence | Tempo (Top-3-Hypothesen), Beats, Chroma, Tonart (Krumhansl + Konfidenz), Akkorde (Top-3), Songstruktur (neutrale Labels), Instrumenten-Hypothesen, Klangcharakter-Achsen |
 | Mix-Analyse | Frequenz-/Dynamik-/Stereo-/Technik-Befunde mit Schweregrad, Ursache, Vorschlag und Kennzeichnung „im Mastering korrigierbar" vs. „Mix-Ebene nötig" |
 | PWA | Manifest, Service Worker (Offline-App-Shell), IndexedDB (Projekte/Presets/Einstellungen), Speicherverwaltung |
+| **Lernmodus** | 5 Lektionen, je ein Regler mit Live-Messung und Hörprobe am echten DSP — inkl. Übungsbett (deterministisch, 8 s) |
 | A/B | Lautheitsangepasster Vergleich (Original/Neutral/Warm/Powerful) — Pegelangleichung nur für die Abhöre, nie in der Exportdatei |
 
 ## Schnellstart
@@ -61,6 +62,7 @@ mastering/
 ├── css/style.css           Dunkles Studio-Design, responsiv
 ├── icons/                  SVG + PNG-Icons (192/512/maskable)
 ├── js/
+│   ├── tutorial.js          Lernmodus: 5 Lektionen mit echtem DSP
 │   ├── import.js           Dekodierung + Metadaten + Speicherschätzung
 │   ├── wav.js              WAV-Encoder/Decoder (nativ, bitgenau)
 │   ├── analysis.js         FFT, LUFS (BS.1770-4), True Peak, Stereo, Dynamik
@@ -105,6 +107,20 @@ Keine Attrappen — diese Funktionen fehlen und sind als fehlend gekennzeichnet:
 - [`docs/THIRD_PARTY_LICENSES.md`](../docs/THIRD_PARTY_LICENSES.md) — Lizenzlage (kein fremder Code)
 - [`docs/DEPENDENCY_AUDIT.md`](../docs/DEPENDENCY_AUDIT.md) — Abhängigkeiten, Sicherheit, Datenflüsse
 
+## Lernmodus
+
+Tab **„Lernen"** (Taste `6`): fünf Lektionen zu Dynamik/Crest, Transienten,
+Stereobreite, EQ und Kompressor. Jede Lektion hat genau einen Regler, dessen
+Wirkung sofort gemessen und hörbar wird — mit denselben DSP-Modulen wie das
+Mastering. Fortschritt liegt in IndexedDB, keine Audiodaten.
+
+Details in [`docs/LERNMODUS.md`](../docs/LERNMODUS.md).
+
+## Lizenz
+
+MIT — siehe [`LICENSE`](../LICENSE). Die App hat keine Laufzeit-Abhängigkeiten;
+einzige Abhängigkeit ist `jsdom` (MIT, dev-only für UI-Tests).
+
 ## Tastatur
 
 | Taste | Wirkung |
@@ -113,5 +129,6 @@ Keine Attrappen — diese Funktionen fehlen und sind als fehlend gekennzeichnet:
 | `A` | Original ↔ Master |
 | `M` | Mastering starten |
 | `E` | Zum Export |
-| `1`–`8` | Ansicht wechseln |
+| `1`–`9` | Ansicht wechseln |
+| `6` | Lernmodus |
 | `Esc` | Dialog schließen |

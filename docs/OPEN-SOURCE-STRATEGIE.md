@@ -194,12 +194,13 @@ Entscheidung oder Freigabe, die nur der Nutzer treffen kann.
 | Block | Was fehlt | Was ich liefern kann |
 | --- | --- | --- |
 | **Sample-Assets / echte SF2-Datei** | Lizenzfreigabe + eine Datei zum Abnehmen | Anbindung ist fertig (6 Pakete, 12 Tests). Sobald eine `.sf2` freigegeben ist, ist es ein Testlauf, kein Umbau |
-| **Google-Drive-Sicherung** | OAuth-Client-ID + Consent-Einrichtung im Google-Cloud-Projekt | Lokale JSON-Sicherung + Autosave deckt den Offline-Bedarf bereits vollständig ab |
+| **Google-Drive-Sicherung** | — **verworfen** (Entscheidung des Nutzers, Dez. 2026) | Die lokale JSON-Sicherung (`backupBtn`) und Autosave decken den Bedarf ab. Kein OAuth, keine Client-ID, keine Netzwerkabhängigkeit |
 
-Bei Google Drive ist zusätzlich zu bedenken: Der OAuth-Flow bräuchte einen
-Netzwerkaufruf und eine im Browser sichtbare Client-ID. Das steht im
-Widerspruch zur Regel „keine Fremdhosts zur Laufzeit" — es müsste also ohnehin
-eine bewusste, dokumentierte Ausnahme sein, nicht ein Nebenprodukt.
+**Google Drive: entschieden und verworfen.** Der OAuth-Flow hätte einen
+Netzwerkaufruf und eine im Browser sichtbare Client-ID gebraucht — ein
+Widerspruch zur Regel „keine Fremdhosts zur Laufzeit". Da die lokale
+JSON-Sicherung den Bedarf abdeckt, entfällt der Block vollständig. Es bleibt
+kein offener Punkt in dieser Richtung.
 
 ---
 
@@ -241,15 +242,11 @@ Netzwerkaufruf.
 
 Drei Fragen, die ich nicht selbst beantworten kann:
 
-1. **Eigene Projektlizenz** — proprietär (alle Rechte vorbehalten) oder
-   MIT/Apache-2.0? Bis zur Entscheidung liegt keine `LICENSE` im Repo.
-2. **Ein CC0-Demoinstrument** — soll ein einzelnes lizenzfreies Instrument
-   (wenige MB, z. B. ein VSCO-2-Einzelinstrument) mit `LICENSES.md` ins Repo,
-   damit der SF2-Teil ohne Nutzer-Datei abnehmbar ist? Das würde P10.5
-   schließen.
-3. **Google Drive** — brauchst du es überhaupt? Lokale JSON-Sicherung und
-   Autosave funktionieren offline und ohne OAuth. Wenn ja, brauche ich eine
-   Client-ID und die bewusste Ausnahme von der „keine Fremdhosts"-Regel.
+| Frage | Entscheidung | Stand |
+| --- | --- | --- |
+| **Eigene Projektlizenz** | **MIT** | ✅ erledigt — `LICENSE` liegt im Repo, `package.json` zeigt `"license": "MIT"` |
+| **CC0-Demoinstrument** | offen | Soll ein einzelnes lizenzfreies Instrument (wenige MB) ins Repo, damit der SF2-Teil ohne Nutzer-Datei abnehmbar ist? Das würde P10.5 schließen |
+| **Google Drive** | **verworfen** | ✅ erledigt — lokale JSON-Sicherung + Autosave decken den Bedarf; kein OAuth, keine Netzwerkabhängigkeit |
 
 ---
 
@@ -264,3 +261,84 @@ Drei Fragen, die ich nicht selbst beantworten kann:
 | `docs/DEPENDENCY_AUDIT.md` | Abhängigkeiten, Sicherheit, Datenflüsse, Ablehnungsgründe |
 | `docs/ABSCHLUSSBERICHT.md` | Gesamtbericht des Mastering-Projekts |
 | `docs/OPEN-SOURCE-STRATEGIE.md` | **Dieses Dokument** — konsolidierte Bilanz aller geprüften Fremdprojekte |
+
+---
+
+## 10. Was man sonst noch integrieren könnte (geprüft, Stand Dez. 2026)
+
+Diese Liste ist **kein Wunschzettel**, sondern eine Bewertung nach den Regeln
+dieses Projekts (offline, deterministisch, keine Fremdhosts, MIT-clean).
+Lizenz und Bundle-Größe wurden gegen das npm-Register geprüft, nicht geschätzt.
+
+### 10.1 Empfehlenswert — würde echten Mehrwert bringen
+
+| Projekt | Lizenz | Größe | Was es bringt | Aufwand |
+| --- | --- | --- | --- | --- |
+| **`fflate`** 0.8.4 | MIT | 816 kB (≈ 8 kB im Bundle) | Projektdateien komprimiert speichern/teilen — macht die ohnehin große `.mastering.json` deutlich kleiner | klein |
+| **`idb-keyval`** 6.3.0 | Apache-2.0 | 55 kB | Ersatz für den handgeschriebenen IndexedDB-Wrapper (`storage.js`, 196 Z.) | klein, aber **kein Gewinn**: der eigene Wrapper ist getestet und kann mehr (Audio-Einbettung, Quota) |
+| **Notensatz via `vexflow`** 5.11.0 | MIT | 5,5 MB | Notenbild zu importierten MIDI-Spuren — didaktisch stark | mittel, Bundle-Gewicht hoch |
+
+**Ehrliche Einschätzung:** Von diesen dreien ist nur `fflate` ein klarer
+Gewinn. `idb-keyval` würde eine getestete Eigenlösung durch eine fremde
+ersetzen, ohne etwas zu können, was fehlt. `vexflow` ist ein schönes Feature
+für den Synth, aber 5,5 MB für ein Notenbild sind in einer Offline-App schwer
+zu rechtfertigen.
+
+### 10.2 Geprüft und verworfen — mit Grund
+
+| Projekt | Lizenz | Grund |
+| --- | --- | --- |
+| **`driver.js`** 1.14.0 | **MIT** (347 kB) | Wäre die naheliegende Bibliothek für einen geführten Rundgang. **Verworfen**, weil sie einen Build-Schritt (ESM-Bundle) braucht und der Lernmodus ohne sie möglich war: 5 Lektionen mit echtem DSP sind mehr wert als ein Overlay, das Kästen um Knöpfe zeichnet |
+| **`intro.js`** 8.7.0 | **AGPL-3.0** | Copyleft bei Web-Auslieferung — der gesamte Quellcode müsste AGPL werden. **Die bekannteste Tour-Bibliothek ist damit unbrauchbar.** |
+| **`shepherd.js`** 16.0.0 | **AGPL-3.0** | dito, gleiche Falle |
+| **`onborda`** 1.2.5 | MIT | Für Next.js/React gebaut — passt nicht zu einer dependency-freien Vanilla-App |
+| **`tone`** 15.1.22 | MIT | 5,3 MB für Transport und Effekte, die bereits eigenhändig und getestet existieren |
+| **`tonal`** 6.19.1 | MIT | 1 MB für Skalen/Akkorde, die wenige Zeilen Code sind |
+| **`@tonejs/midi`** 2.0.28 | MIT | Eigener SMF-Codec ist vollständig (Roundtrip getestet) |
+
+### 10.3 Der Lernmodus: warum selbst gebaut
+
+Der Wunsch war „eine App, wo man Funktionen und Regler Schritt für Schritt
+lernt". Zwei Wege standen offen:
+
+1. **`driver.js`** (MIT) — ein Overlay, das Kästen um Elemente zeichnet und
+   Text daneben legt. Man lernt, *wo* ein Regler ist.
+2. **Eigener Lernmodus** — jede Lektion hat *einen* Regler, und dessen Wirkung
+   wird live am echten DSP gemessen und hörbar gemacht. Man lernt, *was* der
+   Regler tut.
+
+Gewählt wurde 2, weil es die eigentliche Frage beantwortet. Ein Tooltip, der
+sagt „hier ist die Ratio", erklärt nichts. Ein Regler, bei dem man sieht, dass
+der Crest von 16,98 auf 8,59 dB fällt, und hört, warum, erklärt alles.
+
+**Der Lernmodus im Detail:**
+
+| Lektion | Regler | Was gemessen und gehört wird |
+| --- | --- | --- |
+| Dynamik & Crest Factor | Limiter-Decke | Crest-Verlust in dB, Lautheit in LUFS |
+| Transienten | Transient-Verstärkung ±100 % | Crest-Änderung, Transientendichte pro Sekunde |
+| Stereobreite | Breite 0–200 % | Korrelation gegen die 100-%-Referenz, Side/Mid, Mono-Pegel |
+| EQ / Low-Shelf | Shelf ±9 dB bei 120 Hz | Bass- und Low-Mid-Anteil, spektraler Schwerpunkt |
+| Kompressor | Ratio 1:1 … 10:1 | Gain Reduction, Crest, Lautheit |
+
+**Was daran echt ist:** Alle Hörproben laufen durch `dsp-core.js` und werden mit
+`analysis.js` gemessen — dieselben Module wie das Mastering. Wird ein Modul
+geändert, ändert sich die Hörprobe mit. Es gibt keine zweite, „pädagogische"
+DSP-Kopie, die auseinanderlaufen könnte.
+
+**Signalquelle:** ein deterministisch erzeugtes 8-Sekunden-Musikbett (LCG-Zufall,
+fester Seed). Jeder hört dasselbe, und nach einem Reload klingt es identisch.
+
+**Fortschritt:** liegt in den Einstellungen (IndexedDB), überlebt einen Reload,
+speichert keine Audiodaten. Kein Score, keine Abzeichen, kein Timer.
+
+### 10.4 Bereiche, die noch offen sind
+
+| Bereich | Kandidat | Status |
+| --- | --- | --- |
+| MIDI-In von Hardware | `webmidi` (Apache-2.0) | `navigator.requestMIDIAccess` reicht, bereits genutzt (`js/midi-input.js`) |
+| Audio-Loops mit Wellenform | `wavesurfer.js` (BSD-3) | Erst sinnvoll, wenn Audio-Loops kommen; Canvas-Code existiert bereits |
+| Mikrofonaufnahme | `extendable-media-recorder` (MIT) | Eigener Recorder liefert direkt PCM — kein Bedarf |
+| Notensatz | `vexflow` (MIT) | Feature fehlt, Bundle-Gewicht spricht dagegen |
+| Effekt-Reverb | `tone` (MIT) | Eigener Convolver mit erzeugtem IR wäre ~80 Zeilen; bisher nicht nötig |
+| Kompression beim Speichern | `fflate` (MIT) | **Sinnvollster nächster Schritt** (siehe 10.1) |
