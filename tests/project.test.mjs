@@ -24,6 +24,8 @@ import {
   isNumericTarget,
   MIDI_TARGETS,
   INSTRUMENTS,
+  LAYA_DEFAULTS,
+  LAYA_MODES,
   PPQ,
   createScene,
   ensureSceneClips,
@@ -599,4 +601,63 @@ test('SF2-Sample-Referenz wird gespeichert, geprüft und migriert', () => {
   eq(migrated.project.tracks[0].sample, { ...SAMPLE_DEFAULTS });
   eq(migrated.project.tracks[0].instrument, 'sf2', 'Instrument bleibt erhalten');
   eq(migrated.project.scenes.length, 1);
+});
+
+test('LAYAFeld: Default im Projekt, Prüfung und Migration v6 → v7', () => {
+  const project = createProject({ name: 'Laya' });
+  eq(project.laya, { ...LAYA_DEFAULTS });
+  eq(project.laya, { mode: 'auto', level: 2, autoSwitch: true });
+  eq(serialize(project).laya, { ...LAYA_DEFAULTS });
+
+  /* Gespeicherte Werte überleben den Roundtrip. */
+  const saved = serialize(project);
+  saved.laya = { mode: 'setup', level: 3, autoSwitch: false };
+  const back = deserialize(JSON.stringify(saved));
+  assert(back.ok, back.errors.join(' | '));
+  eq(back.project.laya, { mode: 'setup', level: 3, autoSwitch: false });
+
+  /* Grenzen und Unbekanntes. */
+  const badMode = serialize(project);
+  badMode.laya.mode = 'quatsch';
+  const badModeResult = validateProject(badMode);
+  assert(!badModeResult.ok, 'unbekannter Modus muss abgelehnt werden');
+  assert(badModeResult.errors.join(' ').includes('laya.mode'), badModeResult.errors.join(' | '));
+
+  const badLevel = serialize(project);
+  badLevel.laya.level = 7;
+  const badLevelResult = validateProject(badLevel);
+  assert(!badLevelResult.ok, 'Dichte außerhalb 1…3 muss abgelehnt werden');
+  assert(badLevelResult.errors.join(' ').includes('laya.level'), badLevelResult.errors.join(' | '));
+
+  const badAuto = serialize(project);
+  badAuto.laya.autoSwitch = 'ja';
+  assert(!validateProject(badAuto).ok, 'autoSwitch muss boolean sein');
+
+  const unknown = serialize(project);
+  unknown.laya.magic = true;
+  const warned = validateProject(unknown);
+  assert(warned.ok, warned.errors.join(' | '));
+  assert(warned.warnings.some((w) => w.includes('laya.magic')), warned.warnings.join(' | '));
+
+  const noLaya = serialize(project);
+  noLaya.laya = 'nein';
+  assert(!validateProject(noLaya).ok, 'laya muss ein Objekt sein');
+
+  /* v6 → v7: Feld wird additiv ergänzt, alles andere bleibt. */
+  const v6 = serialize(project);
+  v6.version = 6;
+  delete v6.laya;
+  const migrated = deserialize(JSON.stringify(v6));
+  assert(migrated.ok, migrated.errors.join(' | '));
+  eq(migrated.migratedFrom, 6);
+  eq(migrated.project.version, PROJECT_VERSION);
+  eq(migrated.project.laya, { ...LAYA_DEFAULTS });
+  eq(migrated.project.tracks.length, 1, 'Spuren bleiben unverändert');
+
+  /* Alle Modi sind im Schema erlaubt. */
+  for (const mode of LAYA_MODES) {
+    const ok = serialize(project);
+    ok.laya.mode = mode;
+    assert(validateProject(ok).ok, `Modus ${mode} muss erlaubt sein`);
+  }
 });

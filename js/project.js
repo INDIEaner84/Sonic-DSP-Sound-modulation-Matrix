@@ -7,10 +7,10 @@
 import { Clip } from './clip.js';
 import { buildPatch, getIn, PATCH_RANGES, PATCH_ENUMS, SOURCES, DESTS, DEFAULT_PATCH } from './state.js';
 
-export const PROJECT_VERSION = 6;
+export const PROJECT_VERSION = 7;
 
 /** Versionen, die beim Laden übernommen werden (ältere werden migriert). */
-export const SUPPORTED_VERSIONS = [1, 2, 3, 4, 5, 6];
+export const SUPPORTED_VERSIONS = [1, 2, 3, 4, 5, 6, 7];
 
 /** Szenen: mehrere Clips je Spur, die im Song-Modus in einer Kette laufen. */
 export const SCENE_NAMES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
@@ -184,6 +184,10 @@ export const BEATS_PER_BAR = 4;
 
 export const MIDI_DEFAULTS = { binds: [] };
 
+/** LAYA (Layer Decisions): welche Oberflächenschicht Aufmerksamkeit bekommt. */
+export const LAYA_DEFAULTS = { mode: 'auto', level: 2, autoSwitch: true };
+export const LAYA_MODES = ['auto', 'sound', 'time', 'song', 'perf', 'setup', 'all'];
+
 /** Insert-Effekt je Spur: Sättigung mit Makeup-Gain (0 = aus). */
 export const INSERT_DEFAULTS = { drive: 0 };
 
@@ -210,6 +214,8 @@ export const LIMITS = {
   maxScenes: 8,
   maxChain: 64,
   maxSceneName: 8,
+  minLayaLevel: 1,
+  maxLayaLevel: 3,
 };
 
 export const QUANTIZE_STEPS = [0, 60, 120, 240]; // OFF, 1/32, 1/16, 1/8 (PPQ 480)
@@ -348,6 +354,7 @@ export function createProject(overrides = {}) {
       chain: chain.length ? chain : [activeSceneId],
     },
     fx: { ...FX_DEFAULTS, ...(overrides.fx || {}) },
+    laya: { ...LAYA_DEFAULTS, ...(overrides.laya || {}) },
     midi: {
       binds: Array.isArray(overrides.midi && overrides.midi.binds)
         ? overrides.midi.binds.map((b) => ({ ...b }))
@@ -760,6 +767,39 @@ function validateMidi(raw, errors, warnings) {
   return midi;
 }
 
+function validateLaya(raw, errors, warnings) {
+  const laya = { ...LAYA_DEFAULTS };
+  if (raw === undefined) return laya;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    errors.push('laya: Objekt erwartet');
+    return laya;
+  }
+  for (const key of Object.keys(raw)) {
+    if (!(key in LAYA_DEFAULTS)) {
+      warnings.push(`laya.${key}: unbekanntes Feld ignoriert`);
+      continue;
+    }
+    const v = raw[key];
+    if (key === 'mode') {
+      if (!LAYA_MODES.includes(v)) {
+        errors.push(`laya.mode: "${v}" nicht erlaubt (${LAYA_MODES.join(' / ')})`);
+      } else {
+        laya.mode = v;
+      }
+    } else if (key === 'level') {
+      if (!isInt(v) || v < LIMITS.minLayaLevel || v > LIMITS.maxLayaLevel) {
+        errors.push(`laya.level: ganzzahlig ${LIMITS.minLayaLevel}…${LIMITS.maxLayaLevel} erwartet (${v})`);
+      } else {
+        laya.level = v;
+      }
+    } else if (key === 'autoSwitch') {
+      if (typeof v !== 'boolean') errors.push(`laya.autoSwitch: true/false erwartet (${v})`);
+      else laya.autoSwitch = v;
+    }
+  }
+  return laya;
+}
+
 function validateFx(raw, errors, warnings) {
   const fx = { ...FX_DEFAULTS };
   if (raw === undefined) return fx;
@@ -833,6 +873,13 @@ function migrateV1toV2(raw) {
   return out;
 }
 
+function migrateV6toV7(raw) {
+  const out = structuredClone(raw);
+  out.version = 7;
+  if (out.laya === undefined) out.laya = { ...LAYA_DEFAULTS };
+  return out;
+}
+
 function migrateV5toV6(raw) {
   const out = structuredClone(raw);
   out.version = 6;
@@ -893,6 +940,7 @@ export function migrate(raw) {
   if (out.version === 3) out = migrateV3toV4(out);
   if (out.version === 4) out = migrateV4toV5(out);
   if (out.version === 5) out = migrateV5toV6(out);
+  if (out.version === 6) out = migrateV6toV7(out);
   return out;
 }
 
@@ -923,7 +971,7 @@ export function validateProject(raw) {
   const KNOWN_PROJECT_KEYS = new Set([
     'version', 'name', 'bpm', 'bars', 'quantizeStep', 'swing', 'metronome',
     'master', 'modWheel', 'activeTrackId', 'scenes', 'activeSceneId', 'song',
-    'fx', 'midi', 'tracks',
+    'fx', 'midi', 'laya', 'tracks',
   ]);
   for (const key of Object.keys(data)) {
     if (!KNOWN_PROJECT_KEYS.has(key)) warnings.push(`${key}: unbekanntes Feld ignoriert`);
@@ -1043,6 +1091,7 @@ export function validateProject(raw) {
 
   const fx = validateFx(data.fx, errors, warnings);
   const midi = validateMidi(data.midi, errors, warnings);
+  const laya = validateLaya(data.laya, errors, warnings);
 
   if (errors.length) return { ok: false, project: null, errors, warnings };
 
@@ -1066,6 +1115,7 @@ export function validateProject(raw) {
       song,
       fx,
       midi,
+      laya,
       tracks,
     },
     migratedFrom,
@@ -1083,6 +1133,7 @@ export function serialize(project) {
   return {
     version: PROJECT_VERSION,
     fx: { ...FX_DEFAULTS, ...(project.fx || {}) },
+    laya: { ...LAYA_DEFAULTS, ...(project.laya || {}) },
     midi: { binds: (project.midi && Array.isArray(project.midi.binds) ? project.midi.binds : []).map((b) => ({ ...b })) },
     name: project.name,
     bpm: project.bpm,

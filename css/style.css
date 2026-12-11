@@ -58,7 +58,7 @@ body::before {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   height: 100vh;
   height: 100dvh;
 }
@@ -2305,4 +2305,191 @@ body.is-recording .loop-progress i {
   background: rgba(0, 0, 0, 0.25);
   border: 1px solid #26303a;
   overflow-wrap: anywhere;
+}
+
+/* ============================================================================
+   LAYA — Layer Decisions
+   ========================================================================== */
+
+.laya {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: linear-gradient(180deg, rgba(16, 21, 28, 0.9), rgba(10, 13, 17, 0.55));
+}
+
+.laya-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.laya-brand {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.32em;
+  color: var(--amber);
+  border: 1px solid rgba(255, 178, 69, 0.35);
+  border-radius: 5px;
+  padding: 3px 7px;
+  background: rgba(255, 178, 69, 0.08);
+}
+
+.laya-summary {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: #b9cada;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: help;
+}
+
+.laya-summary:focus-visible {
+  outline: 1px solid var(--amber);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.laya-modes {
+  display: flex;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+
+.laya-mode {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.02);
+  cursor: pointer;
+  transition: color 0.14s, border-color 0.14s, background 0.14s;
+}
+
+.laya-mode:hover {
+  color: var(--txt);
+  border-color: #3a4756;
+}
+
+.laya-mode.on {
+  color: #0b0e12;
+  border-color: var(--amber);
+  background: linear-gradient(180deg, var(--amber), var(--amber-2));
+  box-shadow: 0 0 12px -4px rgba(255, 178, 69, 0.7);
+}
+
+.laya-level {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.laya-level-label,
+.laya-auto span {
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.18em;
+  color: var(--dim);
+}
+
+.laya-auto {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.laya-auto input {
+  accent-color: var(--amber);
+  width: 12px;
+  height: 12px;
+}
+
+.laya-count {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+/* Zustände auf den Panels ------------------------------------------------- */
+
+[data-laya] {
+  transition: opacity 0.18s ease, max-height 0.22s ease, border-color 0.18s;
+}
+
+[data-laya-state='hidden'] {
+  display: none !important;
+}
+
+/* Abschnitte (Szene, FX, Projekt, Clip) werden ganz ausgeblendet, nie eingeklappt. */
+[data-laya-state='compact'] {
+  background: rgba(255, 255, 255, 0.012);
+}
+
+[data-laya-state='compact'] > :not(.panel-head) {
+  display: none !important;
+}
+
+[data-laya-state='compact'] .panel-head {
+  border-bottom: 0;
+  opacity: 0.62;
+  cursor: pointer;
+}
+
+[data-laya-state='compact'] .panel-head:hover {
+  opacity: 1;
+}
+
+/* Kleines Signal am Rand, damit Eingeklapptes auffindbar bleibt. */
+[data-laya-state='compact'] .panel-head h2::after {
+  content: '·';
+  margin-left: 6px;
+  color: var(--amber);
+}
+
+/* Panels, die LAYA gerade offen hält, weil sie benutzt wurden. */
+.rack.laya-focus [data-laya-state='visible'][data-laya-reason='zuletzt benutzt'] {
+  border-color: rgba(84, 215, 199, 0.35);
+  box-shadow: 0 0 0 1px rgba(84, 215, 199, 0.12), 0 18px 40px -28px #000;
+}
+
+@media (max-width: 780px) {
+  .laya {
+    padding: 6px 12px;
+    gap: 6px;
+  }
+  .laya-summary,
+  .laya-count {
+    display: none;
+  }
+}
+
+/* Leere Spalten verschwinden und das Raster zieht sich zusammen. */
+.col[data-laya-empty='1'] {
+  display: none;
+}
+
+@media (min-width: 981px) {
+  .rack[data-laya-cols='1'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rack[data-laya-cols='2'] {
+    grid-template-columns: minmax(300px, 330px) minmax(0, 1fr);
+  }
+  .rack[data-laya-cols='3'] {
+    grid-template-columns: 330px minmax(0, 1fr) 330px;
+  }
 }
