@@ -4,6 +4,7 @@
 
 import { SOURCES, DESTS, clamp, DRUM_KIT } from './state.js';
 import { INSTRUMENTS } from './project.js';
+import { inScale, mod12 } from './theory.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const KNOB_ARC = 'M 11.272 36.728 A 18 18 0 1 1 36.728 36.728';
@@ -597,10 +598,54 @@ export function createKeyboard(root, { base = 48, octaves = 2, onNoteOn, onNoteO
 
   build();
 
+  /* --- Erweiterung für Lernbereiche (ohne die bestehende Nutzung zu ändern) --- */
+  let scaleRoot = null;
+  let scaleId = null;
+  let marks = new Map(); // note -> 'expect' | 'hit' | 'miss' | 'hint' | 'root'
+
+  function paint() {
+    root.querySelectorAll('.key').forEach((key) => {
+      const note = Number(key.dataset.note);
+      key.classList.remove('in-scale', 'scale-root', 'mark-expect', 'mark-hit', 'mark-miss', 'mark-hint');
+      if (scaleRoot != null && scaleId) {
+        if (inScale(note, scaleRoot, scaleId)) key.classList.add('in-scale');
+        if (mod12(note - mod12(scaleRoot)) === 0) key.classList.add('scale-root');
+      }
+      const mark = marks.get(note);
+      if (mark) key.classList.add(`mark-${mark}`);
+    });
+  }
+
   return {
     setBase(nb) {
       start = nb;
       build();
+      paint();
+    },
+    /** Skala färben (null = Färbung aus). */
+    setScale(rootPc, id) {
+      scaleRoot = rootPc;
+      scaleId = id;
+      paint();
+    },
+    /** Erwartete/gespielte Töne markieren. `marks` = Map<note, kind> */
+    setMarks(next) {
+      marks = next instanceof Map ? next : new Map(Object.entries(next || {}).map(([k, v]) => [Number(k), v]));
+      paint();
+    },
+    clearMarks() {
+      marks = new Map();
+      paint();
+    },
+    /** Alle markierten Tasten kurz aufleuchten lassen (Vorspielen). */
+    flash(note, kind = 'hint', ms = 260) {
+      const el = root.querySelector(`.key[data-note="${note}"]`);
+      if (!el) return;
+      el.classList.add(`mark-${kind}`);
+      setTimeout(() => el.classList.remove(`mark-${kind}`), ms);
+    },
+    get octaves() {
+      return octaves;
     },
     get base() {
       return start;

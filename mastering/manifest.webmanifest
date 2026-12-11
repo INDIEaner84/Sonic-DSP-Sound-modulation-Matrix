@@ -1,0 +1,24 @@
+{
+  "name": "Indieaner Mastering Studio",
+  "short_name": "Mastering",
+  "description": "Lokales, KI-freies Audio-Mastering und Musik-Analyse im Browser — deterministische DSP, regelbasierte Entscheidungen, offline-fähig.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#080a0e",
+  "theme_color": "#0b0e13",
+  "lang": "de",
+  "dir": "ltr",
+  "categories": ["audio", "music", "productivity", "utilities"],
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Neue Datei meistern", "url": "./index.html?view=studio", "description": "Audio importieren und Mastering starten" },
+    { "name": "Projekte", "url": "./index.html?view=projects", "description": "Lokale Projekte öffnen" }
+  ]
+}

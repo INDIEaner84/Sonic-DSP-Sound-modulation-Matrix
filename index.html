@@ -34,6 +34,34 @@
         </div>
       </header>
 
+      <!-- ------------------------------------------------- Bereichsnavigation -->
+      <nav class="areas" role="tablist" aria-label="Bereiche">
+        <button class="area-tab is-active" role="tab" data-area="play" aria-selected="true" type="button">
+          <span class="area-num" aria-hidden="true">1</span><span class="area-name">PLAY</span>
+          <span class="area-sub">Synth &amp; Keyboard</span>
+        </button>
+        <button class="area-tab" role="tab" data-area="learn" aria-selected="false" type="button">
+          <span class="area-num" aria-hidden="true">2</span><span class="area-name">LEARN</span>
+          <span class="area-sub">Unterricht</span>
+        </button>
+        <button class="area-tab" role="tab" data-area="loop" aria-selected="false" type="button">
+          <span class="area-num" aria-hidden="true">3</span><span class="area-name">LOOP</span>
+          <span class="area-sub">Loop Station</span>
+        </button>
+        <button class="area-tab" role="tab" data-area="rhythm" aria-selected="false" type="button">
+          <span class="area-num" aria-hidden="true">4</span><span class="area-name">RHYTHM</span>
+          <span class="area-sub">Training</span>
+        </button>
+        <button class="area-tab" role="tab" data-area="game" aria-selected="false" type="button">
+          <span class="area-num" aria-hidden="true">5</span><span class="area-name">GAME</span>
+          <span class="area-sub">Octave Duel</span>
+        </button>
+        <button class="area-tab" role="tab" data-area="impro" aria-selected="false" type="button">
+          <span class="area-num" aria-hidden="true">6</span><span class="area-name">IMPRO</span>
+          <span class="area-sub">Frei spielen</span>
+        </button>
+      </nav>
+
       <!-- --------------------------------------------------------- Transport -->
       <section class="transport" id="transport" aria-label="Transport">
         <div class="tp-left">
@@ -84,7 +112,7 @@
         </div>
       </section>
 
-      <main class="rack">
+      <main class="rack area-view is-active" data-area="play">
         <!-- ---------------------------------------------------------- links -->
         <div class="col">
           <section class="panel">
@@ -328,6 +356,7 @@
               <div class="sf2-row">
                 <input type="file" id="sf2File" accept=".sf2" class="sf2-file" aria-label="SF2-Datei wählen" />
                 <button class="btn ghost" id="sf2LoadBtn" type="button">Datei wählen</button>
+                <button class="btn ghost" id="sf2DemoBtn" type="button" title="Lädt assets/instruments/indieaner-demo-synth.sf2 aus diesem Repository">Demo laden</button>
               </div>
               <label class="sf2-preset">
                 <span>PRESET</span>
@@ -337,6 +366,10 @@
               <p class="hint">
                 Eigene .sf2-Datei laden (z. B. CC0-Soundfont) · die Datei bleibt lokal, im
                 Projekt stehen nur Preset-Name und Programm · Instrument „SF2“ nutzt sie
+              </p>
+              <p class="hint">
+                „Demo laden“ holt <code>assets/instruments/indieaner-demo-synth.sf2</code>
+                (CC0, selbst erzeugt) aus dem Repo — braucht laufenden Server, kein Netz.
               </p>
             </div>
           </section>
@@ -381,7 +414,7 @@
         </div>
       </main>
 
-      <footer class="keybed">
+      <footer class="keybed area-view is-active" data-area="play">
         <div class="clip-strip">
           <canvas id="clipCanvas" aria-label="Loop-Inhalt"></canvas>
           <span class="clip-badge" id="clipBadge">Loop 4 Bars · leer</span>
@@ -398,6 +431,309 @@
           <div class="keys" id="keys"></div>
         </div>
       </footer>
+
+      <!-- ═════════════════════════════════════════════════════════════ LEARN -->
+      <main class="area-view" id="area-learn" data-area="learn" hidden>
+        <div class="area-head">
+          <div>
+            <h2 class="area-title">Lernbereich</h2>
+            <p class="area-lead" id="learnLead">
+              Sieben Stufen vom Tastenfinden bis zum Komponieren. Jede Stufe prüft, was du
+              tatsächlich spielst — nicht, was du angeklickt hast.
+            </p>
+          </div>
+          <div class="area-progress" id="learnProgress"></div>
+          <div class="learn-data">
+            <button class="btn ghost" id="learnExportBtn" type="button">Lernstand sichern</button>
+            <button class="btn ghost" id="learnImportBtn" type="button">Lernstand laden</button>
+            <input type="file" id="learnFileInput" accept=".json,application/json" hidden />
+            <span class="hint" id="learnDataHint">Der Lernstand liegt nur in diesem Browser — hier lässt er sich als Datei sichern.</span>
+          </div>
+        </div>
+
+        <div class="learn-grid">
+          <section class="card learn-levels">
+            <div class="card-head">
+              <h3>Stufen</h3>
+              <span class="tag" id="learnLevelTag">STUFE 1</span>
+            </div>
+            <ol class="level-list" id="learnLevelList"></ol>
+            <div class="learn-difficulty">
+              <span class="mini-label">Schwierigkeit</span>
+              <div class="seg-mini" id="learnDifficulty" role="group" aria-label="Schwierigkeit"></div>
+              <p class="hint" id="learnDifficultyHint">Passe die Schwierigkeit selbst an oder lass sie mitlaufen.</p>
+            </div>
+          </section>
+
+          <section class="card learn-task">
+            <div class="card-head">
+              <h3 id="learnTaskTitle">Aufgabe</h3>
+              <span class="tag" id="learnTaskTag">BEREIT</span>
+            </div>
+            <div class="learn-task-body">
+              <p class="learn-prompt" id="learnPrompt">Stufe wählen, dann „Neue Aufgabe".</p>
+              <p class="learn-hint" id="learnHint"></p>
+              <div class="learn-keys" id="learnKeys" aria-label="Aufgaben-Tastatur"></div>
+              <div class="learn-controls">
+                <button class="btn" id="learnNewBtn" type="button">Neue Aufgabe</button>
+                <button class="btn ghost" id="learnListenBtn" type="button">Vorspielen</button>
+                <button class="btn ghost" id="learnCheckBtn" type="button" disabled>Prüfen</button>
+              </div>
+              <div class="learn-feedback" id="learnFeedback" role="status" aria-live="polite"></div>
+            </div>
+          </section>
+
+          <section class="card learn-theory">
+            <div class="card-head"><h3>Theorie dazu</h3></div>
+            <div class="learn-theory-body" id="learnTheory"></div>
+            <div class="card-head card-head-sub"><h3>Tonart &amp; Skala</h3></div>
+            <div class="learn-scale-controls">
+              <label class="mini-field"><span>Grundton</span>
+                <select id="learnRoot" class="mini-select" aria-label="Grundton"></select>
+              </label>
+              <label class="mini-field"><span>Skala</span>
+                <select id="learnScale" class="mini-select" aria-label="Skala"></select>
+              </label>
+            </div>
+            <div class="scale-strip" id="learnScaleStrip" aria-hidden="true"></div>
+          </section>
+        </div>
+      </main>
+
+      <!-- ══════════════════════════════════════════════════════════════ LOOP -->
+      <main class="area-view" id="area-loop" data-area="loop" hidden>
+        <div class="area-head">
+          <div>
+            <h2 class="area-title">Loop Station</h2>
+            <p class="area-lead">
+              Aufnahme beginnt am Taktanfang und endet am Taktanfang. Alle Spuren teilen
+              dieselbe Zeitbasis — Tempowechsel verschiebt die Wiedergabe, nicht die Noten.
+            </p>
+          </div>
+          <div class="loop-status" id="loopStatus"></div>
+        </div>
+
+        <div class="loop-grid">
+          <section class="card loop-transport">
+            <div class="card-head"><h3>Loop</h3><span class="tag" id="loopTag">BEREIT</span></div>
+            <div class="loop-transport-body">
+              <div class="loop-row">
+                <button class="btn rec" id="loopRecBtn" type="button">
+                  <span class="rec-dot" aria-hidden="true"></span> Aufnehmen
+                </button>
+                <button class="btn play" id="loopPlayBtn" type="button">
+                  <span class="play-icon" aria-hidden="true"></span> <span id="loopPlayLabel">Start</span>
+                </button>
+                <button class="btn ghost" id="loopUndoBtn" type="button" disabled>Undo</button>
+                <button class="btn ghost" id="loopRedoBtn" type="button" disabled>Redo</button>
+              </div>
+              <div class="loop-row loop-fields">
+                <label class="mini-field"><span>Takte</span>
+                  <select id="loopBars" class="mini-select" aria-label="Loop-Länge in Takten"></select>
+                </label>
+                <label class="mini-field"><span>Raster</span>
+                  <select id="loopQuantize" class="mini-select" aria-label="Quantisierung"></select>
+                </label>
+                <label class="mini-field"><span>Count-in</span>
+                  <select id="loopCountIn" class="mini-select" aria-label="Count-in in Takten"></select>
+                </label>
+                <label class="switch"><input type="checkbox" id="loopOverdub" checked />
+                  <span>Overdub</span></label>
+                <label class="switch"><input type="checkbox" id="loopMetronome" checked />
+                  <span>Metronom</span></label>
+              </div>
+              <div class="loop-bar">
+                <div class="loop-bar-fill" id="loopBarFill"></div>
+                <span class="loop-pos" id="loopPos">1.1</span>
+              </div>
+              <p class="hint" id="loopHint">Spur wählen, Aufnehmen drücken. Die Aufnahme startet am nächsten Taktanfang.</p>
+            </div>
+          </section>
+
+          <section class="card loop-tracks-card">
+            <div class="card-head">
+              <h3>Spuren</h3>
+              <button class="btn ghost btn-sm" id="loopAddTrackBtn" type="button">+ Spur</button>
+            </div>
+            <div class="loop-tracks" id="loopTracks"></div>
+          </section>
+
+          <section class="card loop-export">
+            <div class="card-head"><h3>Export</h3></div>
+            <p class="hint">
+              Der Export schreibt ein eigenständiges Projekt mit allen Noten — keine Audiodatei.
+              Für Audio gibt es den Mix-Mitschnitt, weil er die echte Kette aufnimmt.
+            </p>
+            <div class="loop-row">
+              <button class="btn" id="loopExportJsonBtn" type="button">Projekt exportieren</button>
+              <button class="btn ghost" id="loopExportMixBtn" type="button">Mix als WAV</button>
+            </div>
+            <div class="loop-export-note" id="loopExportNote"></div>
+          </section>
+        </div>
+      </main>
+
+      <!-- ════════════════════════════════════════════════════════════ RHYTHM -->
+      <main class="area-view" id="area-rhythm" data-area="rhythm" hidden>
+        <div class="area-head">
+          <div>
+            <h2 class="area-title">Rhythmus-Training</h2>
+            <p class="area-lead">
+              Jeder Schlag wird gegen das Raster gemessen. Die Abweichung steht in
+              Millisekunden — positiv ist zu spät, negativ zu früh.
+            </p>
+          </div>
+          <div class="rhythm-score" id="rhythmScore"></div>
+        </div>
+
+        <div class="rhythm-grid">
+          <section class="card rhythm-setup">
+            <div class="card-head"><h3>Einstellung</h3><span class="tag" id="rhythmTag">BEREIT</span></div>
+            <div class="rhythm-fields">
+              <label class="mini-field"><span>Taktart</span>
+                <select id="rhythmSig" class="mini-select" aria-label="Taktart"></select>
+              </label>
+              <label class="mini-field"><span>Unterteilung</span>
+                <select id="rhythmSub" class="mini-select" aria-label="Unterteilung"></select>
+              </label>
+              <label class="mini-field"><span>Takte</span>
+                <select id="rhythmBars" class="mini-select" aria-label="Anzahl Takte"></select>
+              </label>
+              <label class="mini-field"><span>Übung</span>
+                <select id="rhythmExercise" class="mini-select" aria-label="Übung"></select>
+              </label>
+              <label class="mini-field"><span>Tempo</span>
+                <input type="range" id="rhythmBpm" min="50" max="180" value="90" class="mini-range" />
+                <output id="rhythmBpmOut">90 BPM</output>
+              </label>
+              <label class="switch"><input type="checkbox" id="rhythmMetro" checked /><span>Metronom</span></label>
+            </div>
+            <div class="rhythm-controls">
+              <button class="btn" id="rhythmStartBtn" type="button">Aufgabe starten</button>
+              <button class="btn ghost" id="rhythmListenBtn" type="button">Vorspielen</button>
+              <button class="btn ghost" id="rhythmNewBtn" type="button">Neues Muster</button>
+            </div>
+            <p class="hint" id="rhythmHint">Tippe auf die Fläche unten im Takt. Leertaste funktioniert auch.</p>
+          </section>
+
+          <section class="card rhythm-play">
+            <div class="card-head"><h3>Spielen</h3><span class="tag" id="rhythmPhase">LEER</span></div>
+            <div class="rhythm-pad" id="rhythmPad" tabindex="0" role="button"
+                 aria-label="Rhythmus-Eingabefläche — im Takt tippen">
+              <span class="rhythm-pad-label">Hier im Takt tippen</span>
+            </div>
+            <div class="rhythm-timeline" id="rhythmTimeline" aria-hidden="true"></div>
+          </section>
+
+          <section class="card rhythm-result">
+            <div class="card-head"><h3>Auswertung</h3></div>
+            <div class="rhythm-result-body" id="rhythmResult"></div>
+          </section>
+        </div>
+      </main>
+
+      <!-- ══════════════════════════════════════════════════════════════ GAME -->
+      <main class="area-view" id="area-game" data-area="game" hidden>
+        <div class="area-head">
+          <div>
+            <h2 class="area-title">Octave Duel</h2>
+            <p class="area-lead">
+              Zwei bis acht Spieler, jeder in einer eigenen Oktave. Der Führende spielt zuerst,
+              der Letzte zuletzt — und bekommt dafür einen sichtbaren Ausgleich.
+            </p>
+          </div>
+          <div class="game-round" id="gameRound"></div>
+        </div>
+
+        <div class="game-grid">
+          <section class="card game-setup">
+            <div class="card-head"><h3>Spiel</h3><span class="tag" id="gameTag">BEREIT</span></div>
+            <div class="game-fields">
+              <label class="mini-field"><span>Spieler</span>
+                <select id="gamePlayers" class="mini-select" aria-label="Anzahl Spieler"></select>
+              </label>
+              <label class="mini-field"><span>Modus</span>
+                <select id="gameMode" class="mini-select" aria-label="Spielmodus"></select>
+              </label>
+              <label class="mini-field"><span>Stufe</span>
+                <select id="gameDifficulty" class="mini-select" aria-label="Schwierigkeit"></select>
+              </label>
+              <label class="mini-field"><span>Runden</span>
+                <select id="gameRounds" class="mini-select" aria-label="Runden"></select>
+              </label>
+            </div>
+            <p class="game-mode-hint" id="gameModeHint"></p>
+            <label class="switch" style="padding:0 12px 10px">
+              <input type="checkbox" id="gameAssists" checked />
+              <span>Hilfen (Notennamen sichtbar) — Punktabzug 25 %</span>
+            </label>
+            <div class="game-controls">
+              <button class="btn big" id="gameStartBtn" type="button">Spiel starten</button>
+              <button class="btn ghost" id="gameListenBtn" type="button" disabled>Vorspielen</button>
+              <button class="btn ghost" id="gameNextBtn" type="button" disabled>Weiter</button>
+              <button class="btn ghost" id="gameRetryBtn" type="button" disabled
+                title="Nur für den Letztplatzierten, einmal pro Runde">Nochmal</button>
+            </div>
+            <div class="game-turn" id="gameTurn" role="status" aria-live="polite"></div>
+          </section>
+
+          <section class="card game-stage">
+            <div class="card-head"><h3>Bühne</h3><span class="tag" id="gamePhase">—</span></div>
+            <div class="game-melody" id="gameMelody" aria-label="Vorgespiele Melodie"></div>
+            <div class="game-players" id="gamePlayersList"></div>
+          </section>
+
+          <section class="card game-score">
+            <div class="card-head"><h3>Wertung</h3></div>
+            <div class="game-score-body" id="gameScoreBody"></div>
+            <details class="game-rules">
+              <summary>Wie wird gerechnet?</summary>
+              <div id="gameRules"></div>
+            </details>
+          </section>
+        </div>
+      </main>
+
+      <!-- ════════════════════════════════════════════════════════════ IMPRO -->
+      <main class="area-view" id="area-impro" data-area="impro" hidden>
+        <div class="area-head">
+          <div>
+            <h2 class="area-title">Improvisations-Studio</h2>
+            <p class="area-lead">
+              Begleitung läuft, du spielst frei. Die Hinweise sind Angebote — Abweichung ist
+              erlaubt und oft das Interessanteste.
+            </p>
+          </div>
+          <div class="impro-now" id="improNow"></div>
+        </div>
+        <div class="impro-grid">
+          <section class="card impro-setup">
+            <div class="card-head"><h3>Begleitung</h3><span class="tag" id="improTag">BEREIT</span></div>
+            <div class="impro-fields">
+              <label class="mini-field"><span>Grundton</span><select id="improRoot" class="mini-select" aria-label="Grundton"></select></label>
+              <label class="mini-field"><span>Skala</span><select id="improScale" class="mini-select" aria-label="Skala"></select></label>
+              <label class="mini-field"><span>Folge</span><select id="improProgression" class="mini-select" aria-label="Akkordfolge"></select></label>
+              <label class="mini-field"><span>Stil</span><select id="improStyle" class="mini-select" aria-label="Stil"></select></label>
+            </div>
+            <div class="impro-controls">
+              <button class="btn" id="improStartBtn" type="button">Begleitung starten</button>
+              <button class="btn ghost" id="improStopBtn" type="button" disabled>Stop</button>
+              <button class="btn ghost" id="improVariationBtn" type="button">Variation</button>
+              <button class="btn ghost" id="improRecordBtn" type="button">Solo aufnehmen</button>
+            </div>
+            <p class="hint" id="improRecordHint">„Solo aufnehmen" schneidet nur deine Stimme mit — nicht den Mix.</p>
+            <div class="impro-chords" id="improChords"></div>
+          </section>
+          <section class="card impro-hints">
+            <div class="card-head"><h3>Was passt gerade</h3></div>
+            <div class="impro-hint-body" id="improHints"></div>
+          </section>
+          <section class="card impro-analysis">
+            <div class="card-head"><h3>Was du gespielt hast</h3></div>
+            <div class="impro-analysis-body" id="improAnalysis"></div>
+          </section>
+        </div>
+      </main>
     </div>
 
     <input type="file" id="fileInput" accept=".json,application/json" hidden />

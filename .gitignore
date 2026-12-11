@@ -1,3 +1,7 @@
 node_modules/
 .DS_Store
 *.log
+
+# Mastering Studio: generierter Testdatensatz (reproduzierbar über
+# `node mastering/tools/make-fixtures.mjs`, ca. 40 MB — nicht im Repo)
+mastering/tests/fixtures/

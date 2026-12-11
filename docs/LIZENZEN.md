@@ -7,6 +7,9 @@ Dieses Dokument ist die Entscheidungsgrundlage für den kommerziellen Vertrieb (
 Projekts oder eines daraus gebauten Produkts). Es ersetzt keine Rechtsberatung, hält aber
 jede Abhängigkeit mit Lizenz und Pflicht fest.
 
+> Konsolidierte Bilanz aller geprüften Fremdprojekte (eingebunden / abgelehnt /
+> extern blockiert): [`docs/OPEN-SOURCE-STRATEGIE.md`](OPEN-SOURCE-STRATEGIE.md)
+
 ## 1. Regeln für Code
 
 | Lizenz | Verkauf erlaubt | Pflichten |
@@ -36,15 +39,18 @@ jede Abhängigkeit mit Lizenz und Pflicht fest.
 
 | Bestandteil | Herkunft | Lizenz | Verkaufsstatus |
 | --- | --- | --- | --- |
-| App-Code (`js/*.js`, `css/`, `index.html`, `server.cjs`) | eigene Implementierung | Projektlizenz (offen, siehe unten) | unkritisch |
+| App-Code (`js/*.js`, `css/`, `index.html`, `server.cjs`) | eigene Implementierung | MIT (siehe `LICENSE`) | unkritisch |
 | `js/sf2.js` (SF2-Parser) | eigene Implementierung, keine Fremdbibliothek | Projektlizenz | unkritisch |
 | `js/sampler.js` (Sample-Bank/-Stimme) | eigene Implementierung | Projektlizenz | unkritisch |
 | `js/midi-io.js`, `js/wav.js`, `js/recorder.js` | eigene Implementierung | Projektlizenz | unkritisch |
-| Samples/Audio-Dateien | **keine im Repo** | — | unkritisch |
+| `assets/instruments/indieaner-demo-synth.sf2` | selbst erzeugt (`tools/make-demo-instrument.mjs`), keine Fremdaufnahme | **CC0 1.0** (siehe `assets/instruments/LICENSES.md`) | unkritisch — keine Namensnennung nötig |
+| `mastering/vendor/fflate.js` | `fflate` 0.8.4 (Arjun Barrett) | MIT, Lizenztext liegt daneben | unkritisch — Lizenztext muss bleiben |
 | Externe CDNs, Web-Fonts, Analytics | **keine** | — | unkritisch |
 
-Konsequenz: Der Kern hat **keine** drittanbieterrechtlichen Pflichten. Wer das Projekt
-verkauft, muss nur die eigene Projektlizenz setzen und einhalten.
+Konsequenz: Es gibt genau **eine** drittanbieterrechtliche Pflicht — den MIT-Lizenztext
+von `fflate` beizulegen. Er liegt als `mastering/vendor/fflate.LICENSE` daneben und muss
+beim Weitergeben mitkommen. Alles andere ist entweder eigene Arbeit (MIT) oder CC0
+(keine Pflichten).
 
 ### Projektlizenz (offener Punkt)
 

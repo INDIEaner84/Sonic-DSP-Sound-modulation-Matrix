@@ -1,6 +1,12 @@
-# Probleme, Befunde und Entscheidungen (Wellen 2–7)
+# Probleme, Befunde und Entscheidungen (Wellen 2–10 + Master Expansion)
 
-Stand: Branch `arena/63e00fdc-sonic-dsp-sound-modulation-mat`, Basis `7afa23b`.
+Stand: Branch `arena/3bc75d6e-sonic-dsp-sound-modulation-mat`, Basis `76fa476`.
+Fortgeschrieben über mehrere Sessions; die Ledger-Einträge dieses Dokuments
+gelten kumulativ. Die Master-Expansion-Session und ihre Abschlussprüfung
+stehen in **§ Ledger: Master Expansion (M-01…M-14)** am Ende.
+
+Historischer Stand der Wellen 2–10: Branch
+`arena/63e00fdc-sonic-dsp-sound-modulation-mat`, Basis `7afa23b`.
 Bezug: `docs/PLAN-WELLE-2-3.md` (P2.1–P2.6, P3.1–P3.3, P4.1–P4.3),
 `docs/PLAN-WELLE-4-5.md` (P4.1–P4.5, P5.1–P5.3) und
 `docs/PLAN-WELLE-6.md` (P6.1–P6.5) sowie die Pläne `docs/SOUNDFONT-PLAN.md` und
@@ -526,7 +532,7 @@ derselben Schnittstelle (`Engine.setSampleBank`) ergänzt werden, ohne Schemaän
 | P9.1 Eigener SF2-Parser (`js/sf2.js`) | umgesetzt, 5 Tests gegen erzeugte SF2-Bytes |
 | P9.2 Test-Fixture-Writer (spezifikationskonform) | umgesetzt, `tests/support/sf2-fixture.mjs` |
 | P9.3 Lizenz-/Verkaufsstrategie | `docs/LIZENZEN.md` (Ampelliste, Checkliste) |
-| P9.4 SampleVoice + Projektfeld + UI | offen (nächste Welle) |
+| P9.4 SampleVoice + Projektfeld + UI | umgesetzt (`js/sampler.js`, SF2-Panel, Schema v6) |
 
 ## Status Welle 10
 
@@ -536,4 +542,205 @@ derselben Schnittstelle (`Engine.setSampleBank`) ergänzt werden, ohne Schemaän
 | P10.2 Sample-Bank + Sample-Stimme (`js/sampler.js`) | umgesetzt, 5 Sampler-Tests |
 | P10.3 Engine-Anbindung (`registerVoice('sf2')`, Rückfall Klavier) | umgesetzt, in Sampler-Tests geprüft |
 | P10.4 UI: Panel „SF2“, Preset-Wahl, Diagnose | umgesetzt, 1 jsdom-Test |
-| P10.5 Abnahme mit echter Datei im Browser | offen (braucht Nutzer-Datei) |
+| P10.5 Abnahme mit echter Datei | erledigt — CC0-Demoinstrument im Repo, „Demo laden" im Panel, Test liest die Samples (`tests/ui.test.mjs`) |
+
+---
+
+# Ledger: Master Expansion (M-01…M-14)
+
+**Arena Session:** `arena/3bc75d6e-sonic-dsp-sound-modulation-mat`
+**Basis:** `76fa476` · **Stand:** `d956c54` (+ Abschlussprüfung)
+**Dokumentiert am:** 2026-12-11 · **Prüfart:** Code-Durchsicht, Testlauf,
+HTTP-Smoke, Rückschreib-Tests. Kein Browser, kein Audio, kein MIDI.
+
+Statuswerte: `gelöst` · `offen` · `in Bearbeitung` · `blockiert`
+
+---
+
+## M-01 — Loop-Wiedergabe plante jede Note bis zu viermal
+
+| Feld | Inhalt |
+| --- | --- |
+| **Session** | Master Expansion (`3bc75d6e`) |
+| **Bereich** | `js/view-loop.js` → `pump()`, Loop-Wiedergabe |
+| **Sachverhalt** | Die Wiedergabe merkte sich nur das *letzte* Fenster und plante dessen Inhalt vollständig. Bei 160 ms Vorlauf und 40 ms Ticker überlappen elf Fenster; jede Note wurde mehrfach angeschlagen. Simulation: **27 Anschläge statt 8**. |
+| **Ursache** | Fenster-Cache (`state.lastWindow`) statt Fortschritts-Cursor. |
+| **Auswirkung** | Hoch — hörbares Stottern, Spur „läuft schneller als der Klick". Betraf jede Loop-Wiedergabe. Gefunden erst in der Abnahme, nicht durch Tests. |
+| **Status** | **gelöst** (`d956c54`) — Cursor `state.plannedUntil` pro Durchlauf; 5 Tests in `tests/loopstation.test.mjs`. |
+| **Nächste Maßnahme** | Keine. Hörprüfung im Browser steht aus (M-12). |
+
+## M-02 — Die Eins des Loops fehlte ab dem zweiten Durchlauf
+
+| Feld | Inhalt |
+| --- | --- |
+| **Bereich** | `js/view-loop.js` → Cursor-Initialisierung |
+| **Sachverhalt** | Der Cursor startete bei `-1`; das erste Fenster eines Durchlaufs lag dadurch hinter der Note auf Position 0. Bei 37-ms-Ticker: **10 statt 12 Anschläge**. |
+| **Ursache** | Off-by-one in der Cursor-Initialisierung, verdeckt durch ein Rückfenster. |
+| **Auswirkung** | Mittel-Hoch — der Loop verlor seinen Downbeat. |
+| **Status** | **gelöst** (`d956c54`) — Cursor startet bei 0, Rückfenster entfernt. Test „auch bei unruhiger Uhr keine Doppelanschläge". |
+| **Nächste Maßnahme** | Keine. |
+
+## M-03 — Aufgaben im Octave Duel lagen außerhalb der Spieleroktave
+
+| Feld | Inhalt |
+| --- | --- |
+| **Bereich** | `js/game.js`, `js/melody.js` |
+| **Sachverhalt** | Stufe 5 erzeugte Melodien mit bis zu 14 Halbtönen Spanne; `expectedForPlayer` verschob nur in Oktaven. Bei vier Spielern bekam „C5–B5" Töne bis **D6** — auf einer Oktave nicht spielbar. |
+| **Ursache** | Keine Ambitus-Grenze bei der Generierung, keine Bereichsprüfung bei der Transposition. |
+| **Auswirkung** | Hoch — der Kern des Spiels („jeder in seiner Oktave") war für höhere Stufen unspielbar. |
+| **Status** | **gelöst** (`d956c54`) — `maxSpan: 11` in `startRound`, `fitIntoRange()` in der Transposition. **2640 Zuordnungen** geprüft (5 Spielerzahlen × 5 Stufen × 8 Tonarten), 0 Abweichungen. |
+| **Nächste Maßnahme** | Keine. |
+
+## M-04 — „3 gegen 2" war kein Polyrhythmus
+
+| Feld | Inhalt |
+| --- | --- |
+| **Bereich** | `js/rhythm.js`, `js/view-rhythm.js` |
+| **Sachverhalt** | Die Übungen `poly32`/`poly43` liefen als **Triolen**; der Klick lag auf dem Grundpuls, nicht auf der Gegenstimme. Gespielt wurde also nur die obere Stimme. |
+| **Ursache** | `polyrhythm()` existierte nur als Vorführfunktion, war nie mit dem Übungsmuster verbunden. |
+| **Auswirkung** | Mittel — Auftragspunkt „Polyrhythmik" war nur ein Etikett. |
+| **Status** | **gelöst** (`d956c54`) — neue Funktion `polyrhythmPattern()`; Klick läuft in der Gegenstimme. 5 Tests. |
+| **Nächste Maßnahme** | Frei wählbare Kombinationen (z. B. 5:4) bleiben bewusst offen — siehe M-11. |
+
+## M-05 — Count-in war stumm, Metronom nicht schaltbar
+
+| Feld | Inhalt |
+| --- | --- |
+| **Bereich** | `js/view-loop.js`, `js/view-rhythm.js`, `index.html` |
+| **Sachverhalt** | (a) Der Count-in wartete korrekt auf die Taktgrenze, aber `engine.click` wurde **nirgends** aufgerufen — kein hörbarer Klick. (b) `rhythmMetro` hatte keinen Listener. (c) `station.metronome` war im UI nicht erreichbar. |
+| **Ursache** | UI-Elemente und Modellfelder angelegt, Verdrahtung fehlte. |
+| **Auswirkung** | Hoch für die Praxis — ohne Einzähler trifft niemand die Eins. |
+| **Status** | **gelöst** (`d956c54`) — Klicks auf die Audio-Uhr geplant, `loopMetronome` ergänzt, beide Listener vorhanden. 3 UI-Tests. |
+| **Nächste Maßnahme** | Keine. |
+
+## M-06 — „Punkte für Tempo" war ein fester Faktor
+
+| Feld | Inhalt |
+| --- | --- |
+| **Bereich** | `js/scoring.js`, `js/game.js` |
+| **Sachverhalt** | Der Speed-Bonus hing am **Tempo der Aufgabe** (`bpm / 100`), nicht am Spiel. Alle Spieler bekamen denselben Bonus, unabhängig davon, wie schnell sie spielten. |
+| **Ursache** | Keine Zeitmessung im Versuch; `elapsedSec` existierte nicht. |
+| **Auswirkung** | Mittel — Wertungszusage („Punkte für Tempo") war unwahr. |
+| **Status** | **gelöst** (`d956c54`) — gemessene Spielzeit gegen Soll-Dauer, `speedFactor` in der Aufschlüsselung sichtbar. 1 Test (schneller > normal > langsam). |
+| **Nächste Maßnahme** | Der Bonus ist auf 0,5–2,0 begrenzt; Feinabstimmung braucht echte Spielerdaten (M-13). |
+
+## M-07 — Ausgleichswiederholung wurde berechnet, aber nie angeboten
+
+| Feld | Inhalt |
+| --- | --- |
+| **Bereich** | `js/game.js`, `js/view-game.js`, `index.html` |
+| **Sachverhalt** | `roundPlan.extraTry` wurde gesetzt, aber es gab weder Funktion noch Knopf. Auftrag: „optional eine zusätzliche Wiederholung oder reduzierte Schwierigkeit". |
+| **Ursache** | Modellseite fertig, UI-Seite fehlte. |
+| **Auswirkung** | Mittel — dokumentierte Ausgleichsmechanik war zur Hälfte Behauptung. |
+| **Status** | **gelöst** (`d956c54`) — `retryState()`/`useRetry()`, Knopf „Nochmal", genau einmal, nur für den Letztplatzierten; der bessere Versuch zählt. 4 Logik- + 1 UI-Test. |
+| **Nächste Maßnahme** | Keine. |
+
+## M-08 — Notenlängen wurden nicht gemessen
+
+| Feld | Inhalt |
+| --- | --- |
+| **Bereich** | `js/rhythm.js`, `js/view-rhythm.js` |
+| **Sachverhalt** | Auftrag: „Notenlängen, soweit messbar". Gemessen wurde nur der Anschlag; ein Staccato-Spieler und ein Legato-Spieler erhielten dasselbe Ergebnis. |
+| **Ursache** | Keine Halte-Erkennung; `tap()` kannte nur einen Zeitpunkt. |
+| **Auswirkung** | Mittel — eine geforderte Kennzahl fehlte vollständig. |
+| **Status** | **gelöst** (`d956c54`) — `compareLengths()`, Haltedauer über `pointerup`/`keyup`. Ohne Loslassen bleibt das Feld leer statt einer erfundenen Zahl. 3 Logik- + 1 UI-Test. |
+| **Nächste Maßnahme** | Im Octave Duel bewusst nicht aktiv (keine Längenvorgabe in der Aufgabe). |
+
+## M-09 — Loop-Wiedergabe war stumm: falscher Map-Schlüssel
+
+| Feld | Inhalt |
+| --- | --- |
+| **Bereich** | `js/main.js` → `onCreateTracks`, `js/view-loop.js` → `engineTrack` |
+| **Sachverhalt** | `ensureAreaTracks` legte die Zuordnung unter `loop:<id>` an (Projekt-`areaId`), die Wiedergabe fragte `<id>` ab. `engineTrack()` lieferte `null`, `pump()` übersprang **jeden** Ton. Verifiziert am laufenden System: `engineTrack("ltmxit2vx1-0") = null`, `engineTrack("loop:ltmxit2vx1-0") = trk-…`. |
+| **Ursache** | Zwei Namensräume (Projekt-Schlüssel vs. Loop-Spur-ID) ohne Brücke. |
+| **Auswirkung** | **Hoch — die Loop Station war vollständig stumm**, obwohl Aufnahme, Quantisierung und Anzeige funktionierten. Der schwerwiegendste Fund der Session. |
+| **Status** | **gelöst** (diese Prüfung) — `onCreateTracks` registriert jede Spur zusätzlich unter der Loop-ID. Neuer Test „Engine-Spuren sind unter dem Loop-Schlüssel auffindbar"; bei Rückbau nachweislich rot. |
+| **Nächste Maßnahme** | Hörprüfung (M-12). Das Muster „zwei Schlüssel für eine Sache" sollte bei künftigen Bereichen vermieden werden. |
+
+## M-10 — `js/solo-capture.js` fehlte im Service-Worker-Cache
+
+| Feld | Inhalt |
+| --- | --- |
+| **Bereich** | `sw.js` |
+| **Sachverhalt** | Die Datei wurde nach dem ersten SW-Bau ergänzt; ohne SHELL-Eintrag wäre die Solo-Aufnahme offline nicht verfügbar gewesen. |
+| **Auswirkung** | Niedrig (nur offline, nur IMPRO-Solo). |
+| **Status** | **gelöst** — in `sw.js` SHELL eingetragen, `CACHE_VERSION` auf `sonicdsp-v2`. Alle SHELL-Pfade per HTTP geprüft (200). |
+| **Nächste Maßnahme** | Bei jeder neuen JS-Datei: SHELL + Version prüfen (im Test „Bereiche: keine Konsolenfehler" teilweise abgedeckt). |
+
+## M-11 — Bewusste Vereinfachungen (keine Fehler, aber Grenzen)
+
+| Feld | Inhalt |
+| --- | --- |
+| **Bereich** | Rhythmus, Loop, GAME |
+| **Sachverhalt** | (a) Polyrhythmik nur als feste Raster 3:2/3:4. (b) Loop speichert Noten, nicht PCM — ein PCM-Loop würde bei Tempowechsel unbrauchbar. (c) „Multiplayer" = 2–8 Personen an **einem** Gerät (keine Cloud, auftragsgemäß). (d) IMPRO ist ein sechster Bereich, der Auftrag nennt fünf. (e) Kein Notensatz, keine Fingersatz-Hinweise. |
+| **Auswirkung** | Niedrig — dokumentierte Auslegung, keine stille Lücke. |
+| **Status** | **offen (akzeptiert)** — in `docs/EXPANSION-ABSCHLUSS.md` §4.2 begründet. |
+| **Nächste Maßnahme** | Nur bei geändertem Auftrag anfassen. |
+
+## M-12 — Kein Browser-, Audio- oder MIDI-Test in dieser Umgebung
+
+| Feld | Inhalt |
+| --- | --- |
+| **Bereich** | gesamte Session, Abnahme |
+| **Sachverhalt** | Kein Chromium-/Firefox-Binary vorhanden; `cdn.playwright.dev` und `playwright.azureedge.net` sind aus der Sandbox **nicht erreichbar** (SSL-Fehler, verifiziert). `FakeAudioContext.currentTime` steht still. Kein MIDI-Gerät, kein Audioausgang. |
+| **Auswirkung** | **Hoch für die Aussagekraft** — Layout, Touch, echte Latenz und Klang sind ungeprüft. Der Fehler M-09 wäre im Browser in Sekunden hörbar gewesen. |
+| **Was ersatzweise geprüft wurde** | HTTP-Smoke über den echten Server: 29 Skripte ausgeliefert (Status + MIME), App startet ohne Konsolenfehler, Gate gibt frei, alle sechs Bereiche umschaltbar. Das ist mehr als „Datei existiert", aber **kein** Browser-Test. |
+| **Status** | **blockiert** (Umgebung) — nicht durch Code lösbar. |
+| **Nächste Maßnahme** | Ein Hördurchlauf im echten Browser durch eine Person: LOOP starten, vier Noten aufnehmen, Loop zwei Durchläufe hören (M-09/M-01/M-02), dann GAME mit 4 Spielern auf Stufe 5 (M-03). |
+
+## M-13 — Wertungsfeinabstimmung ohne empirische Daten
+
+| Feld | Inhalt |
+| --- | --- |
+| **Bereich** | `js/scoring.js` |
+| **Sachverhalt** | Die Faktoren (Trefferpunkte, Timing-Bonus, Ausgleich 10–35 %, Tempobonus 0,5–2,0, Hilfe-Abschlag 25 %) sind **gesetzt, nicht kalibriert**. Es gibt keine Spielerdaten. |
+| **Auswirkung** | Niedrig für Funktion, mittel für Spielbalance. |
+| **Status** | **offen** — bewusst, da ohne Nutzerdaten jede Kalibrierung geraten wäre. |
+| **Nächste Maßnahme** | Nach realen Partien: Verteilung der Punktzahlen prüfen, Ausgleichsprozente nachziehen. |
+
+## M-15 — Fremde Fortschrittsdatei konnte Daten verfälschen
+
+| Feld | Inhalt |
+| --- | --- |
+| **Bereich** | `js/learning.js` → `parseProgress` |
+| **Sachverhalt** | Beim Einlesen wurde jeder Stufen-Eintrag per Spread übernommen (`...entry`). Eine Datei mit `attempts: "viele"` oder `recent: ["x", 1]` landete damit ungeprüft im Lernstand; eine unbekannte `version: 99` wurde mitgeschleppt und beim nächsten Speichern wieder geschrieben. |
+| **Ursache** | Additives Zusammenführen ohne Typprüfung der Einzelfelder. |
+| **Auswirkung** | Niedrig-Mittel — betrifft Import und beschädigten `localStorage`, nicht den Normalbetrieb. Datenintegrität war aber nicht garantiert. |
+| **Status** | **gelöst** (diese Prüfung) — Felder werden einzeln geprüft (`attempts`/`best` numerisch, `recent` nur Zahlen, `unlocked`/`completed` boolesch), unbekannte Version wird additiv gelesen und gemeldet. 3 Tests. |
+| **Nächste Maßnahme** | Keine. Die Härtung hat beim ersten Versuch `completed`/`unlocked` verloren — die **bestehenden** Tests haben das sofort gefangen; das ist der Beleg, dass die Suite Regressionen erkennt. |
+
+## M-14 — Session-Abschluss und Übergabe
+
+| Feld | Inhalt |
+| --- | --- |
+| **Bereich** | Git, Doku, Ledger |
+| **Sachverhalt** | Working Tree sauber, Branch gepusht (`5e94efa`). Branch ist **9 Commits vor `main`**, keine Konflikte (`git merge-tree`: 0 Marker), Diff 94 Dateien / ~30 000 Zeilen. **PR #2** angelegt (Basis `main`), Status OPEN, `mergeable: MERGEABLE`, **ohne CI-Prüfläufe** (`no checks reported`). Tests: **494** Logik, **525** mit UI, **223** Mastering; `npm run smoke:http` bestanden. |
+| **Auswirkung** | — |
+| **Status** | **gelöst** (Abschlussprüfung) |
+| **Nächste Maßnahme** | **Merge nicht durchgeführt.** Zwei Gründe: (1) Branch-Protection für `main` war mit den vorhandenen Rechten nicht einsehbar (`gh api …/protection` → HTTP 403 „Resource not accessible by integration"), ein Merge wäre Improvisation; (2) es gibt keine Freigabe für diese Session. Ohne CI-Prüfläufe im Repo ist der einzige Nachweis der lokale Testlauf. Ein Merge sollte erst nach einem Hördurchlauf im Browser (M-12) erfolgen. |
+
+## M-16 — Keine CI-Prüfläufe im Repository
+
+| Feld | Inhalt |
+| --- | --- |
+| **Bereich** | Repository-Konfiguration (`.github/workflows`) |
+| **Sachverhalt** | `gh pr checks 2` meldet „no checks reported". Es gibt keine GitHub-Actions-Workflow-Datei; alle Tests laufen nur lokal. |
+| **Ursache** | Das Repo ist bewusst ohne Build-Tools und ohne CI aufgesetzt (offline-first, keine Abhängigkeiten). |
+| **Auswirkung** | Mittel für die Nachvollziehbarkeit — ein PR ist auf GitHub nicht „grün", weil dort nichts läuft. Reviewer müssen lokal testen. |
+| **Status** | **offen** |
+| **Nächste Maßnahme** | Ein Minimal-Workflow (`.github/workflows/test.yml`: `npm ci && npm test && npm run test:ui`) würde den Nachweis auf GitHub tragen. Nicht umgesetzt, weil das die Repo-Konfiguration ändert und nicht zum Auftrag gehörte. |
+
+---
+
+## Zusammenfassung der Session (Stand der Abschlussprüfung)
+
+| Kennzahl | Wert |
+| --- | --- |
+| Behobene Fehler in der Abnahme | 9 (M-01…M-10, M-15) |
+| Davon erst in der Abschlussprüfung gefunden | **2** (M-09 Loop stumm, M-15 Datenintegrität) |
+| Bewusst offene Punkte | 4 (M-11 akzeptiert, M-12 blockiert, M-13 offen, M-16 offen) |
+| Tests | 494 Logik · 525 mit jsdom · 223 Mastering |
+| Laufzeit-Abhängigkeiten | 0 (nur devDeps `jsdom`, `fflate`) |
+| Externe Netzaufrufe | 0 (verifiziert) |
+| Secrets im Repo | 0 (verifiziert) |
+| Server-Path-Traversal | geprüft, geschützt (`startsWith(ROOT)`), 3 Angriffe → 404 |

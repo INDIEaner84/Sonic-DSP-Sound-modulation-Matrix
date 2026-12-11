@@ -3,13 +3,19 @@
   "version": "0.4.0",
   "private": true,
   "description": "Polyphoner Web-Audio-Synthesizer mit Modulationsmatrix, Loop-Recorder, Spuren und MIDI-Export",
+  "license": "MIT",
+  "author": "Indieaner",
   "scripts": {
     "start": "node server.cjs",
     "dev": "node server.cjs",
     "test": "node tests/run.mjs",
-    "test:ui": "node tests/run.mjs --ui"
+    "test:ui": "node tests/run.mjs --ui",
+    "test:mastering": "node mastering/tests/run.mjs",
+    "test:all": "node tests/run.mjs && node mastering/tests/run.mjs",
+    "smoke:http": "node tools/smoke-http.mjs"
   },
   "devDependencies": {
+    "fflate": "^0.8.4",
     "jsdom": "^24.1.3"
   },
   "type": "module"

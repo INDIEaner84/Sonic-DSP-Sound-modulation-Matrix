@@ -37,6 +37,13 @@ aufnehmen und als WAV speichern.
 Jede Zelle ist bipolar (−100 … +100). Die Summe aller Zellen wird pro Stimme auf
 Control-Rate (60 Hz) berechnet und geglättet in die AudioParams geschrieben.
 
+Seit der Master Expansion ist daraus eine vollständige **Lern- und
+Produktionsumgebung** geworden: ein Lern-Coach mit sieben Stufen, eine
+mehrspurige Loop Station, ein Rhythmustrainer mit Millisekunden-Messung, ein
+Oktav-Duell für 2–8 Personen und ein Improvisations-Studio. Alle Bewertungen
+beruhen auf tatsächlich gespielten Noten samt Zeitstempel; es gibt keine
+simulierten Ergebnisse und keine Platzhalter-Oberfläche.
+
 ## Starten
 
 ```bash
@@ -137,6 +144,7 @@ automatisch in Szene A. Details: `docs/PLAN-SONG-MODUS.md`.
 | Element | Wirkung |
 | --- | --- |
 | **Datei wählen** | öffnet den Datei-Dialog, liest die `.sf2` im Browser (nichts wird hochgeladen) |
+| **Demo laden** | holt `assets/instruments/indieaner-demo-synth.sf2` (1,4 MB, CC0, selbst erzeugt) relativ aus dem Repo — kein CDN, kein Netz, läuft durch denselben Code wie der Datei-Dialog |
 | **PRESET** | Preset der Bank für die **aktive** Spur (Programm + Bank werden gespeichert) |
 | Info-Zeile | Name, Presets, Zonen, Samples; Hinweis bei 24-Bit-Samples |
 | Status-Panel | zeigt die geladene Bank („… · 12 Presets“) |
@@ -144,7 +152,10 @@ automatisch in Szene A. Details: `docs/PLAN-SONG-MODUS.md`.
 Die Bank liegt nur im Speicher: nach einem Neustart der Seite die Datei erneut wählen —
 Projekt, Autosave und JSON enthalten nur Preset-Name, Programm und Bank, **nie** Audiodaten.
 Ohne geladene Datei fällt eine `SF2`-Spur auf das Klavier zurück (kein Stumm-Schweigen).
-Geladen wird ausschließlich, was der Nutzer auswählt; das Repo bleibt asset-frei.
+Geladen wird ausschließlich, was der Nutzer auswählt — es gibt **ein** Asset im Repo
+(`assets/instruments/indieaner-demo-synth.sf2`, erzeugt von
+`tools/make-demo-instrument.mjs`, Lizenz CC0). Damit ist der SF2-Teil ohne eigene
+Datei ausprobierbar. Herkunft und Grenzen: `assets/instruments/README.md`.
 
 ### Instrumente und Pads
 
@@ -203,6 +214,22 @@ Anzerren nicht wieder herausrechnet.
 Ein Wechsel der Wellenform wirkt nur auf neu startende Noten; laufende Rausch-Stimmen
 behalten ihre Quelle bis zum Ende der Note.
 
+## Bereiche
+
+Oben lässt sich zwischen sechs Bereichen wechseln — per Klick oder Zifferntaste
+**1–6**. Ein Wechsel stoppt keine Musik.
+
+| Bereich | Was man dort tut |
+| --- | --- |
+| **PLAY** | Synthesizer, Modulationsmatrix, Szenen, Aufnahme, MIDI, Export. Drei Oktaven Tastatur mit Notennamen. |
+| **LEARN** | Sieben Stufen vom Finden einer Taste bis zum Komponieren. Aufgaben werden aus der Tonart erzeugt, die Antwort zählt nur, wenn sie gespielt wurde. Schwierigkeit passt sich an, Fortschritt bleibt lokal. |
+| **LOOP** | Mehrspurige Loop Station: Aufnahme **an der Taktgrenze** mit Count-in, Overdub, Quantisierung, Undo/Redo je Take, Mute/Solo/Gain, Export als Projekt und als WAV-Mix. |
+| **RHYTHM** | Rhythmustraining über 6 Taktarten und 4 Unterteilungen, inkl. Synkopen und Polyrhythmik. Bewertet Abweichung in Millisekunden und Konstanz. |
+| **GAME** | Octave Duel für 2–8 Personen: jede Person hat eine eigene Oktave, die Melodie wird in dieser Lage nachgespielt. Ab Runde 2 spielt der Führende zuerst, der Letzte zuletzt und bekommt einen sichtbaren Ausgleich. Sechs Modi, darunter **Team Challenge** (Melodie wird aufgeteilt, gewertet wird die Summe) und **Call and Response** (nur die Antwort ist Aufgabe). |
+| **IMPRO** | Improvisations-Studio: Akkordfolge, Begleitung aus Bass und Drums, Tonhinweise („sicher / Farbe / Vorsicht"). Abweichung ist erlaubt und wird erklärt, nicht verboten. Das eigene Solo lässt sich mitschneiden — nur die Solostimme, nicht der Mix. |
+
+Details, Architektur und Grenzen: `docs/EXPANSION-ABSCHLUSS.md`.
+
 ## Aufbau
 
 ```
@@ -221,6 +248,28 @@ js/sampler.js       Sample-Bank (lazy AudioBuffers) und Sample-Stimme für die E
 js/recorder.js      Mix-Mitschnitt (MediaRecorder) und Umkodierung nach WAV
 js/ui.js            Knobs, Slider, Matrix, Keyboard, Scope, Loop-Leiste, Spurenliste
 js/main.js          Verdrahtung von Projekt, Engine, Clock und UI
+
+--- Bereiche (Master Expansion) ---
+js/theory.js        Skalen, Akkorde, Intervalle, Stufen, Notennamen
+js/melody.js        Melodie-Generator und Sequenz-Vergleich (matchNotes)
+js/rhythm.js        Rhythmusmuster (inkl. Polyrhythmik) und Bewertung in ms
+js/scoring.js       Punkteformeln, Rangliste, Gleichstandsregeln, Ausgleich
+js/game.js          Octave Duel: Sitzung, 6 Modi, dynamische Spielreihenfolge
+js/learning.js      7 Lernstufen, Aufgaben, Fortschritt, adaptive Schwierigkeit
+js/loopstation.js   Loop-Spuren, Takes, Quantisierung, Undo/Redo, Export
+js/improvisation.js Akkordfolgen, Begleitung, Tonhinweise, Varianten
+js/solo-capture.js  Solo-Mitschnitt einer Stimme (eigener Bus → WAV)
+js/ui.js            … zusätzlich: Skalenfärbung und Markierungen auf der Tastatur
+
+js/views.js         Bereichsnavigation (PLAY/LEARN/LOOP/RHYTHM/GAME/IMPRO)
+js/view-common.js   Uhr, Sequencer-Planung, Formatierung, Storage-Helfer
+js/view-learn.js    Lernbereich
+js/view-loop.js     Loop Station (Aufnahme an der Taktgrenze, Count-in)
+js/view-rhythm.js   Rhythmustrainer
+js/view-game.js     Octave Duel
+js/view-impro.js    Improvisations-Studio
+sw.js               Service Worker (App-Shell-Cache, Offline-Betrieb)
+
 server.cjs          Statischer Server (node, ohne Dependencies)
 tests/              Testsuite (node, ohne Test-Framework, jsdom nur für UI-Tests)
 ```
@@ -246,8 +295,10 @@ die Note-Logik — dadurch bleiben geplante Releases konsistent.
 ## Tests
 
 ```bash
-npm test           # 145 Tests: Projekt/Clip/MIDI/Engine/Clock/WAV/Recorder/MIDI-In/SF2/Sampler
-npm run test:ui    # zusätzlich 29 jsdom-Integrationstests (174 gesamt)
+npm test           # 494 Tests: Logik (Theorie, Melodie, Rhythmus, Wertung,
+                   # Spiel, Lernen, Loop Station, Improvisation, Solo-Mitschnitt)
+npm run test:ui    # zusätzlich jsdom-Integrationstests (525 gesamt)
+npm run test:mastering
 ```
 
 Die Tests laufen ohne Framework (`node:test`-frei, eigener Mini-Runner in
@@ -268,7 +319,7 @@ komplette UI-Fluss (Spur anlegen, umbenennen, aufnehmen, exportieren, importiere
 | E6 | Instrumente je Spur (Klavier, Drum-Kit, Pads), Web-MIDI-Eingang mit CC-Learn | fertig (Web MIDI nur im Browser prüfbar) |
 | E7 | Spur-Insert (Drive) und Status-Panel | fertig |
 | E8 | Song-Modus: Szenen, Kette, MIDI-Export der Kette (Schema v5) | fertig (Browser-Abnahme des Durchlaufs offen) |
-| E9 | Sample-Instrumente aus eigener `.sf2`-Datei | fertig: Parser, Sample-Stimme, Schema v6, UI — Browser-Abnahme mit echter Datei offen |
+| E9 | Sample-Instrumente aus eigener `.sf2`-Datei | fertig: Parser, Sample-Stimme, Schema v6, UI, CC0-Demoinstrument im Repo, Ladepfad mit echter Datei getestet (`tests/ui.test.mjs`) |
 
 Details und Begründungen: `docs/KOMPONIEREN-KONZEPT.md`, offene Punkte und
 Entscheidungen: `docs/PROBLEME-UND-ENTSCHEIDUNGEN.md`, Lizenz- und Verkaufsfragen:

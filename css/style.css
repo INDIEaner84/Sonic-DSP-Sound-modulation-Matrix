@@ -2306,3 +2306,603 @@ body.is-recording .loop-progress i {
   border: 1px solid #26303a;
   overflow-wrap: anywhere;
 }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   BEREICHE — Navigation, Karten, Lern-/Loop-/Rhythmus-/Spiel-/Impro-Ansichten
+   ══════════════════════════════════════════════════════════════════════════ */
+
+.areas {
+  display: flex;
+  gap: 6px;
+  padding: 8px 18px;
+  background: linear-gradient(180deg, #0b0f14, #0a0d12);
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.area-tab {
+  flex: 1 1 0;
+  min-width: 118px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  gap: 0 8px;
+  align-items: center;
+  padding: 8px 12px;
+  background: #0e1319;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s, background 0.14s, color 0.14s;
+}
+.area-tab:hover { border-color: var(--line-2); color: var(--txt); }
+.area-tab.is-active {
+  background: linear-gradient(180deg, #17202a, #121821);
+  border-color: var(--amber);
+  color: var(--txt);
+  box-shadow: inset 0 -2px 0 var(--amber);
+}
+.area-num {
+  grid-row: span 2;
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--dim);
+}
+.area-tab.is-active .area-num { color: var(--amber); }
+.area-name { font-size: 12.5px; font-weight: 700; letter-spacing: 0.09em; }
+.area-sub { font-size: 10px; color: var(--dim); }
+
+.area-view { display: block; }
+.area-view[hidden] { display: none !important; }
+
+/* Gemeinsame Kartenstruktur der neuen Bereiche */
+.area-head {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 16px 18px 4px;
+}
+.area-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.area-lead {
+  margin: 5px 0 0;
+  max-width: 62ch;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  overflow: hidden;
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-2);
+}
+.card-head h3 {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.card-head-sub { border-top: 1px solid var(--line); }
+
+.mini-field {
+  display: grid;
+  gap: 3px;
+  font-size: 10px;
+  color: var(--dim);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.mini-select, .mini-range { font: inherit; }
+.mini-select {
+  background: #0a0e13;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  color: var(--txt);
+  padding: 4px 6px;
+  font-size: 11.5px;
+  min-width: 84px;
+}
+.mini-range { width: 100%; accent-color: var(--amber); }
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+.switch input { accent-color: var(--amber); width: 14px; height: 14px; }
+
+/* ---------------------------------------------------------------- Lernbereich */
+
+.learn-grid, .loop-grid, .rhythm-grid, .game-grid, .impro-grid {
+  display: grid;
+  gap: 14px;
+  padding: 12px 18px 26px;
+  align-items: start;
+}
+.learn-grid { grid-template-columns: 250px minmax(0, 1fr) 280px; }
+.loop-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+.rhythm-grid { grid-template-columns: 300px minmax(0, 1fr) 300px; }
+.game-grid { grid-template-columns: 280px minmax(0, 1fr) 300px; }
+.impro-grid { grid-template-columns: 300px minmax(0, 1fr) minmax(0, 1fr); }
+
+@media (max-width: 1180px) {
+  .learn-grid, .rhythm-grid, .game-grid, .impro-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .loop-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 780px) {
+  .learn-grid, .rhythm-grid, .game-grid, .impro-grid { grid-template-columns: minmax(0, 1fr); }
+  .area-tab { min-width: 92px; padding: 7px 9px; }
+  .area-sub { display: none; }
+}
+
+.area-progress {
+  display: grid;
+  gap: 5px;
+  min-width: 190px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.progress-bar {
+  height: 7px;
+  border-radius: 4px;
+  background: #0a0e13;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.progress-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--amber-2), var(--amber));
+  width: 0;
+  transition: width 0.25s;
+}
+
+.level-list {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  display: grid;
+  gap: 3px;
+}
+.level-item {
+  display: grid;
+  grid-template-columns: 20px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: #0b0f14;
+  cursor: pointer;
+  font: inherit;
+  color: var(--muted);
+  text-align: left;
+  width: 100%;
+}
+.level-item:hover { border-color: var(--line-2); color: var(--txt); }
+.level-item.is-current { border-color: var(--amber); color: var(--txt); background: #141a22; }
+.level-item.is-locked { opacity: 0.42; cursor: not-allowed; }
+.level-item.is-done .level-num { color: var(--green); }
+.level-num {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+  text-align: center;
+}
+.level-name { font-size: 12px; font-weight: 600; }
+.level-sub { display: block; font-size: 10px; color: var(--dim); font-weight: 400; }
+.level-state { font-size: 10px; color: var(--dim); }
+
+.learn-difficulty {
+  border-top: 1px solid var(--line);
+  padding: 9px 12px 11px;
+  display: grid;
+  gap: 6px;
+}
+.mini-label { font-size: 10px; color: var(--dim); letter-spacing: 0.07em; text-transform: uppercase; }
+.seg-mini { display: flex; gap: 4px; }
+.seg-mini button {
+  flex: 1;
+  padding: 4px 0;
+  font: inherit;
+  font-size: 11px;
+  border-radius: 5px;
+  border: 1px solid var(--line-2);
+  background: #0a0e13;
+  color: var(--muted);
+  cursor: pointer;
+}
+.seg-mini button.is-on { background: var(--amber); border-color: var(--amber); color: #17130a; font-weight: 700; }
+
+.learn-task-body { padding: 12px; display: grid; gap: 10px; }
+.learn-prompt { margin: 0; font-size: 15px; font-weight: 600; color: var(--txt); }
+.learn-hint { margin: 0; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+.learn-keys {
+  position: relative;
+  height: 92px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #05070a;
+  border: 1px solid var(--line);
+}
+.learn-controls { display: flex; gap: 8px; flex-wrap: wrap; }
+.learn-feedback {
+  min-height: 40px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.55;
+  border-left: 2px solid var(--line-2);
+  padding-left: 10px;
+}
+.learn-feedback.is-good { border-color: var(--green); color: #b6e8c4; }
+.learn-feedback.is-bad { border-color: #ff6b6b; color: #ffc2c2; }
+.learn-feedback.is-info { border-color: var(--amber); color: #ffd9a1; }
+
+.learn-theory-body { padding: 11px 12px; font-size: 12px; color: var(--muted); line-height: 1.6; }
+.learn-theory-body strong { color: var(--txt); font-weight: 600; }
+.learn-theory-body ul { margin: 6px 0 0; padding-left: 16px; }
+.learn-scale-controls { display: flex; gap: 8px; padding: 10px 12px; }
+.scale-strip {
+  display: flex;
+  gap: 3px;
+  padding: 0 12px 12px;
+  flex-wrap: wrap;
+}
+.scale-strip span {
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #0a0e13;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.scale-strip span.is-root { border-color: var(--amber); color: var(--amber); }
+
+/* Tastatur-Markierungen (gilt für .keys im Lernbereich und unter PLAY) */
+.key.in-scale { background: linear-gradient(180deg, #1b2330, #131a23); }
+.key.in-scale .key-name { color: var(--cyan); }
+.key.scale-root { box-shadow: inset 0 -3px 0 var(--amber); }
+.key.black.in-scale { background: linear-gradient(180deg, #16202b, #0d131a); }
+.key.mark-expect { box-shadow: inset 0 0 0 2px var(--amber); }
+.key.mark-hint { background: linear-gradient(180deg, #6b4a12, #4a330c) !important; }
+.key.mark-hit { background: linear-gradient(180deg, #1c6b3a, #134d29) !important; }
+.key.mark-miss { background: linear-gradient(180deg, #7a2626, #561a1a) !important; }
+.key.mark-root { box-shadow: inset 0 0 0 2px var(--amber-2); }
+
+/* --------------------------------------------------------------- Loop Station */
+
+.loop-status { font-size: 11.5px; color: var(--muted); display: grid; gap: 3px; min-width: 210px; }
+.loop-transport-body { padding: 12px; display: grid; gap: 10px; }
+.loop-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.loop-fields { gap: 12px; }
+.loop-bar {
+  position: relative;
+  height: 10px;
+  border-radius: 5px;
+  background: #070a0e;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.loop-bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  background: linear-gradient(90deg, rgba(84, 215, 199, 0.5), var(--cyan));
+}
+.loop-pos {
+  position: absolute;
+  right: 6px;
+  top: -1px;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--txt);
+  mix-blend-mode: difference;
+}
+.loop-tracks { padding: 8px; display: grid; gap: 6px; }
+.loop-track {
+  display: grid;
+  grid-template-columns: 26px 1fr auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 8px;
+  border-radius: 8px;
+  background: #0b0f14;
+  border: 1px solid var(--line);
+}
+.loop-track.is-active { border-color: var(--cyan); }
+.loop-track.is-recording { border-color: #ff5c5c; box-shadow: 0 0 0 1px #ff5c5c inset; }
+.loop-track-role {
+  width: 8px;
+  height: 26px;
+  border-radius: 3px;
+  background: var(--dim);
+}
+.loop-track-name { font-size: 12px; font-weight: 600; color: var(--txt); }
+.loop-track-meta { display: block; font-size: 10px; color: var(--dim); font-weight: 400; }
+.loop-track-actions { display: flex; gap: 3px; }
+.chip-btn {
+  font: inherit;
+  font-size: 10px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--line-2);
+  background: #0a0e13;
+  color: var(--muted);
+  cursor: pointer;
+}
+.chip-btn.is-on { background: var(--cyan); border-color: var(--cyan); color: #08110f; font-weight: 700; }
+.chip-btn.solo.is-on { background: var(--amber); border-color: var(--amber); color: #17130a; }
+.chip-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.loop-gain { width: 62px; accent-color: var(--cyan); }
+.loop-export { padding-bottom: 12px; }
+.loop-export .hint, .loop-export .loop-row { padding: 0 12px; }
+.loop-export-note { padding: 8px 12px 0; font-size: 11px; color: var(--muted); }
+
+/* ------------------------------------------------------------- Rhythmus-Trainer */
+
+.rhythm-score { font-size: 11.5px; color: var(--muted); min-width: 190px; }
+.rhythm-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 11px 12px; }
+.rhythm-controls { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 12px 10px; }
+.rhythm-setup .hint { padding: 0 12px 12px; }
+.rhythm-pad {
+  margin: 12px;
+  height: 132px;
+  border-radius: 10px;
+  border: 1px dashed var(--line-2);
+  background: radial-gradient(circle at 50% 45%, #131a22, #080b0f 70%);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.12s, background 0.12s;
+  touch-action: manipulation;
+}
+.rhythm-pad.is-hit { border-color: var(--cyan); background: radial-gradient(circle at 50% 45%, #17303a, #080b0f 70%); }
+.rhythm-pad.is-armed { border-color: var(--amber); }
+.rhythm-pad-label { font-size: 12px; color: var(--dim); letter-spacing: 0.05em; }
+.rhythm-timeline {
+  position: relative;
+  height: 60px;
+  margin: 0 12px 12px;
+  border-radius: 8px;
+  background: #06090c;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.rhythm-timeline i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #1b232d;
+}
+.rhythm-timeline i.bar { background: #33404f; }
+.rhythm-timeline b {
+  position: absolute;
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+  transform: translateX(-1.5px);
+}
+.rhythm-result-body { padding: 11px 12px; display: grid; gap: 9px; font-size: 12px; color: var(--muted); }
+.metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: 7px; }
+.metric {
+  padding: 7px 8px;
+  border-radius: 7px;
+  background: #0a0e13;
+  border: 1px solid var(--line);
+}
+.metric b { display: block; font-family: var(--mono); font-size: 15px; color: var(--txt); }
+.metric span { font-size: 9.5px; color: var(--dim); letter-spacing: 0.05em; text-transform: uppercase; }
+.metric.good b { color: var(--green); }
+.metric.warn b { color: var(--amber); }
+.metric.bad b { color: #ff7a7a; }
+
+.deviation-chart {
+  position: relative;
+  height: 76px;
+  border-radius: 7px;
+  background: #06090c;
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.deviation-chart .zero {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: 1px dashed #2b3542;
+}
+.deviation-chart .dot {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cyan);
+  transform: translate(-50%, -50%);
+}
+.deviation-chart .dot.late { background: var(--amber); }
+.deviation-chart .dot.bad { background: #ff6b6b; }
+
+/* ------------------------------------------------------------------ Octave Duel */
+
+.game-round { font-size: 11.5px; color: var(--muted); min-width: 170px; }
+.game-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 11px 12px; }
+.game-mode-hint {
+  margin: 0;
+  padding: 0 12px 10px;
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.game-controls { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 12px; }
+.game-turn {
+  margin: 11px 12px 12px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: #0a0e13;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--txt);
+  min-height: 40px;
+  line-height: 1.5;
+}
+.game-melody {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 12px;
+  min-height: 54px;
+}
+.melody-note {
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: #0d1319;
+  border: 1px solid var(--line-2);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--txt);
+}
+.melody-note.is-playing { border-color: var(--amber); color: var(--amber); }
+.melody-note.is-hit { border-color: var(--green); color: var(--green); background: #0d1a12; }
+.melody-note.is-miss { border-color: #7a2626; color: #ff9c9c; }
+.game-players { display: grid; gap: 5px; padding: 0 12px 12px; }
+.game-player {
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  gap: 9px;
+  align-items: center;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: #0b0f14;
+  border: 1px solid var(--line);
+}
+.game-player.is-turn { border-color: var(--amber); background: #151b23; }
+.game-player-rank {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--dim);
+  text-align: center;
+}
+.game-player-name { font-size: 12px; font-weight: 600; color: var(--txt); }
+.game-player-oct { display: block; font-size: 10px; color: var(--dim); font-weight: 400; font-family: var(--mono); }
+.game-player-points { font-family: var(--mono); font-size: 13px; color: var(--amber); }
+.game-player-bar {
+  grid-column: 2 / -1;
+  height: 3px;
+  border-radius: 2px;
+  background: #0a0e13;
+  overflow: hidden;
+}
+.game-player-bar i { display: block; height: 100%; background: var(--amber); width: 0; }
+.game-score-body { padding: 11px 12px; font-size: 12px; color: var(--muted); }
+.score-row {
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid #161c24;
+  font-size: 11.5px;
+}
+.score-row:last-child { border-bottom: 0; }
+.score-row .pts { font-family: var(--mono); color: var(--txt); }
+.score-row .bonus { font-family: var(--mono); font-size: 10px; color: var(--cyan); }
+.score-row .tie { grid-column: 2 / -1; font-size: 10px; color: var(--dim); }
+.game-rules { border-top: 1px solid var(--line); }
+.game-rules summary {
+  padding: 8px 12px;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.game-rules > div { padding: 0 12px 12px; font-size: 11px; color: var(--muted); line-height: 1.6; }
+.game-rules ul { margin: 0; padding-left: 16px; }
+
+/* ----------------------------------------------------------- Improvisations-Studio */
+
+.impro-now { font-size: 11.5px; color: var(--muted); min-width: 180px; }
+.impro-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 11px 12px; }
+.impro-controls { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 12px 11px; }
+.impro-chords { display: flex; gap: 5px; flex-wrap: wrap; padding: 0 12px 12px; }
+.chord-chip {
+  display: grid;
+  place-items: center;
+  min-width: 54px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: #0a0e13;
+  border: 1px solid var(--line-2);
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+.chord-chip.is-now { border-color: var(--violet); color: #d8ccff; background: #14111f; }
+.chord-chip small { font-size: 9px; color: var(--dim); }
+.impro-hint-body, .impro-analysis-body {
+  padding: 11px 12px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+  display: grid;
+  gap: 8px;
+}
+.hint-block { border-left: 2px solid var(--line-2); padding-left: 9px; }
+.hint-block.good { border-color: var(--green); }
+.hint-block.color { border-color: var(--violet); }
+.hint-block.caution { border-color: var(--amber); }
+.hint-block b { color: var(--txt); display: block; font-size: 11px; margin-bottom: 2px; }
+.hint-notes { display: flex; gap: 3px; flex-wrap: wrap; margin-top: 4px; }
+.hint-notes span {
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #0d1319;
+  border: 1px solid var(--line);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .area-tab, .progress-bar i, .loop-bar-fill, .rhythm-pad { transition: none; }
+}

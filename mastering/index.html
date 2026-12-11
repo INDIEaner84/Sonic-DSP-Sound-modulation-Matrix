@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Indieaner Mastering Studio</title>
+<meta name="description" content="Lokales, KI-freies Audio-Mastering und Musik-Analyse im Browser. Deterministische DSP, regelbasierte Entscheidungen, Offline-fähig.">
+<meta name="theme-color" content="#0b0e13">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Zum Inhalt springen</a>
+
+<header class="app-header">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">◐</span>
+    <span class="brand-text">Indieaner <strong>Mastering</strong> Studio</span>
+  </div>
+
+  <div class="track-strip" id="trackStrip" hidden>
+    <span class="track-name" id="stripName">—</span>
+    <span class="sep">·</span>
+    <span id="stripFormat">—</span>
+    <span class="sep">·</span>
+    <span id="stripLufs">— LUFS</span>
+  </div>
+
+  <div class="header-actions">
+    <span class="badge" id="offlineBadge" hidden>Offline</span>
+    <button class="btn btn-ghost btn-sm" id="installBtn" hidden>Installieren</button>
+    <button class="btn btn-ghost btn-sm" id="helpBtn" aria-expanded="false">?</button>
+  </div>
+</header>
+
+<nav class="tabbar" role="tablist" aria-label="Hauptnavigation">
+  <button role="tab" class="tab is-active" data-view="studio" aria-selected="true">Studio</button>
+  <button role="tab" class="tab" data-view="analyse" aria-selected="false">Analyse</button>
+  <button role="tab" class="tab" data-view="mastering" aria-selected="false">Mastering</button>
+  <button role="tab" class="tab" data-view="reference" aria-selected="false">Reference</button>
+  <button role="tab" class="tab" data-view="music" aria-selected="false">Music Intelligence</button>
+  <button role="tab" class="tab" id="tab-lernen" data-view="lernen" aria-selected="false">Lernen</button>
+  <button role="tab" class="tab" data-view="projects" aria-selected="false">Projekte</button>
+  <button role="tab" class="tab" data-view="presets" aria-selected="false">Presets</button>
+  <button role="tab" class="tab" data-view="settings" aria-selected="false">Einstellungen</button>
+</nav>
+
+<main id="main">
+
+  <!-- ══════════════════════════════════════════════════════════ STUDIO -->
+  <section class="view is-active" id="view-studio" role="tabpanel" aria-labelledby="tab-studio">
+    <div class="dropzone" id="dropzone" tabindex="0" role="button"
+         aria-label="Audiodatei ablegen oder auswählen">
+      <div class="dz-inner">
+        <div class="dz-icon" aria-hidden="true">⤓</div>
+        <h2>Audiodatei hier ablegen</h2>
+        <p>WAV (nativ) · FLAC · MP3 · OGG — Dekodierung lokal im Browser, kein Upload.</p>
+        <div class="dz-actions">
+          <button class="btn btn-primary" id="pickFileBtn" type="button">Datei auswählen</button>
+          <button class="btn btn-ghost" id="pickRefBtn" type="button">Referenz hinzufügen</button>
+        </div>
+        <p class="fineprint">Originaldateien werden nie verändert — verarbeitet wird immer eine separate Kopie.</p>
+      </div>
+      <input type="file" id="fileInput" accept="audio/*,.wav,.flac,.mp3,.ogg" hidden>
+      <input type="file" id="refInput" accept="audio/*,.wav,.flac,.mp3,.ogg" hidden>
+    </div>
+
+    <div id="studioBody" hidden>
+      <div class="studio-grid">
+
+        <!-- Transport + Waveform -->
+        <section class="panel panel-wave">
+          <div class="panel-head">
+            <h3>Transport</h3>
+            <div class="seg" role="group" aria-label="Wiedergabequelle">
+              <button class="seg-btn is-active" id="srcOriginal" type="button">Original</button>
+              <button class="seg-btn" id="srcMaster" type="button" disabled>Master</button>
+            </div>
+          </div>
+          <canvas id="waveCanvas" class="wave" height="150" aria-label="Wellenform"></canvas>
+          <div class="transport">
+            <button class="btn btn-icon" id="playBtn" aria-label="Wiedergabe">▶</button>
+            <button class="btn btn-icon" id="stopBtn" aria-label="Stopp">■</button>
+            <span class="time" id="timeLabel">0:00 / 0:00</span>
+            <label class="chk"><input type="checkbox" id="abMatch" checked> Lautheitsangepasst</label>
+            <span class="ab-gain" id="abGainLabel" title="Beim A/B-Vergleich wird der lautere Teil abgesenkt, nur die Wiedergabe — nie die Exportdatei."></span>
+          </div>
+          <div class="progress" id="progressBar"><div class="progress-fill" id="progressFill"></div></div>
+        </section>
+
+        <!-- Steuerung -->
+        <section class="panel">
+          <div class="panel-head"><h3>Mastering</h3></div>
+          <div class="field">
+            <label for="profileSelect">Profil</label>
+            <select id="profileSelect">
+              <option value="neutral">Neutral — minimale Eingriffe</option>
+              <option value="warm">Warm — tonale Verdichtung</option>
+              <option value="powerful">Powerful — kontrollierte Verdichtung</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="intensity">Intensität <output id="intensityOut">100 %</output></label>
+            <input type="range" id="intensity" min="0" max="100" value="100" step="1">
+          </div>
+          <div class="field">
+            <label for="targetLufsStudio">Lautheitsziel <output id="targetLufsOut">−14 LUFS</output></label>
+            <input type="range" id="targetLufsStudio" min="-24" max="-8" value="-14" step="0.5">
+          </div>
+          <button class="btn btn-primary btn-block" id="masterBtn">Mastering starten</button>
+          <button class="btn btn-block" id="compareBtn" disabled>Neutral / Warm / Powerful vergleichen</button>
+          <div class="status" id="statusLine" role="status" aria-live="polite"></div>
+        </section>
+
+        <!-- Messwerte -->
+        <section class="panel">
+          <div class="panel-head"><h3>Messwerte</h3></div>
+          <div class="metric-list" id="studioMetrics"></div>
+        </section>
+      </div>
+
+      <!-- A/B -->
+      <section class="panel">
+        <div class="panel-head">
+          <h3>A/B-Vergleich</h3>
+          <span class="hint">Pegel werden für den Vergleich angeglichen — die Exportdatei bleibt unverändert.</span>
+        </div>
+        <div class="ab-grid" id="abGrid"></div>
+      </section>
+
+      <!-- Export -->
+      <section class="panel">
+        <div class="panel-head"><h3>Export</h3></div>
+        <div class="export-grid">
+          <div class="field">
+            <label for="exportProfile">Exportprofil</label>
+            <select id="exportProfile">
+              <option value="streaming">Streaming (24-bit / 44,1 kHz)</option>
+              <option value="cd">CD (16-bit / 44,1 kHz)</option>
+              <option value="hires">High Resolution (24-bit / 96 kHz)</option>
+              <option value="custom">Custom</option>
+            </select>
+          </div>
+          <div class="field" id="customExportFields" hidden>
+            <label for="expRate">Sample-Rate</label>
+            <select id="expRate">
+              <option value="original">Original</option>
+              <option value="44100">44.100 Hz</option>
+              <option value="48000">48.000 Hz</option>
+              <option value="96000">96.000 Hz</option>
+            </select>
+            <label for="expBits">Bit-Tiefe</label>
+            <select id="expBits">
+              <option value="16">16-bit PCM</option>
+              <option value="24" selected>24-bit PCM</option>
+              <option value="32">32-bit Float</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="expCeiling">True-Peak-Decke (dBTP)</label>
+            <input type="number" id="expCeiling" value="-1.0" step="0.1" min="-12" max="0">
+          </div>
+          <div class="field">
+            <label class="chk"><input type="checkbox" id="expNormalize" checked> Auf Lautheitsziel normalisieren</label>
+            <label class="chk"><input type="checkbox" id="expDither" checked> Dither bei Bit-Reduktion</label>
+          </div>
+        </div>
+        <div class="export-note" id="exportNote"></div>
+        <button class="btn btn-primary" id="exportBtn" disabled>WAV-Master exportieren</button>
+        <button class="btn btn-ghost" id="saveProjectBtn" disabled>Projekt speichern</button>
+        <div class="export-result" id="exportResult"></div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ═════════════════════════════════════════════════════════ ANALYSE -->
+  <section class="view" id="view-analyse" role="tabpanel">
+    <div class="empty" id="analyseEmpty">Noch keine Datei geladen. Wechsle zu <button class="linkbtn" data-goto="studio">Studio</button>, um eine Datei zu importieren.</div>
+    <div id="analyseBody" hidden>
+      <div class="cards" id="analysisCards"></div>
+      <div class="two-col">
+        <section class="panel">
+          <div class="panel-head"><h3>Frequenzspektrum</h3><span class="hint">7 Bänder, FFT-Mittelwert</span></div>
+          <canvas id="spectrumCanvas" class="chart" height="220" aria-label="Frequenzspektrum"></canvas>
+          <div class="band-list" id="bandList"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h3>Loudness-Verlauf</h3><span class="hint">Short-Term LUFS</span></div>
+          <canvas id="lufsCanvas" class="chart" height="220" aria-label="Loudness-Verlauf"></canvas>
+          <div class="chart-legend"><span class="lg lg-st">Short-Term</span><span class="lg lg-mo">Momentary</span></div>
+        </section>
+      </div>
+      <div class="two-col">
+        <section class="panel">
+          <div class="panel-head"><h3>Dynamik &amp; Transienten</h3></div>
+          <canvas id="dynCanvas" class="chart" height="180" aria-label="Dynamikverlauf"></canvas>
+          <div id="dynFacts" class="fact-grid"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h3>Stereo &amp; Phase</h3></div>
+          <div id="stereoFacts" class="fact-grid"></div>
+          <canvas id="corrCanvas" class="chart" height="120" aria-label="Korrelationsverlauf"></canvas>
+        </section>
+      </div>
+      <section class="panel">
+        <div class="panel-head"><h3>Mix-Befunde</h3><span class="hint" id="mixSummary"></span></div>
+        <div id="mixFindings" class="findings"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h3>Qualitätskontrolle (Eingang)</h3></div>
+        <div id="qaInput" class="qa-list"></div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════ MASTERING -->
+  <section class="view" id="view-mastering" role="tabpanel">
+    <div class="empty" id="masteringEmpty">Noch keine Datei geladen.</div>
+    <div id="masteringBody" hidden class="desk">
+      <aside class="desk-left">
+        <div class="panel-head"><h3>Effektkette</h3><button class="btn btn-ghost btn-sm" id="resetProfileBtn">Zurücksetzen</button></div>
+        <div id="chainModules"></div>
+      </aside>
+
+      <section class="desk-center">
+        <div class="panel">
+          <div class="panel-head"><h3>Wellenform</h3><span class="hint" id="deskStageInfo"></span></div>
+          <canvas id="deskWave" class="wave" height="200" aria-label="Wellenform mit Verarbeitung"></canvas>
+          <canvas id="grCanvas" class="chart" height="90" aria-label="Gain Reduction"></canvas>
+          <div class="chart-legend"><span class="lg lg-gr">Gain Reduction (dB)</span></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h3>Kette anwenden</h3></div>
+          <button class="btn btn-primary btn-block" id="applyChainBtn">Verarbeitung ausführen</button>
+          <p class="fineprint">Änderungen an den Modulen werden erst mit „Verarbeitung ausführen“ auf das Audio angewendet. Das Original bleibt unverändert.</p>
+          <div class="status" id="chainStatus" role="status" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <aside class="desk-right">
+        <div class="panel-head"><h3>Ausgang</h3></div>
+        <div class="metric-list" id="masterMetrics"></div>
+        <div class="panel-head"><h3>Empfehlungen</h3></div>
+        <div id="decisionLog" class="decision-log"></div>
+        <div class="panel-head"><h3>QA</h3></div>
+        <div id="qaMaster" class="qa-list"></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════ REFERENCE -->
+  <section class="view" id="view-reference" role="tabpanel">
+    <div class="empty" id="refEmpty">Lade zuerst eine Zieldatei im Studio.</div>
+    <div id="refBody" hidden>
+      <section class="panel">
+        <div class="panel-head"><h3>Referenztrack</h3></div>
+        <div id="refTrackInfo" class="ref-info"></div>
+        <div class="row">
+          <button class="btn" id="refPickBtn">Referenz wählen</button>
+          <div class="field field-inline">
+            <label for="refMode">Modus</label>
+            <select id="refMode">
+              <option value="analysis">Nur Analyse</option>
+              <option value="frequency">Frequenz-Matching</option>
+              <option value="loudness">Loudness-Matching</option>
+              <option value="stereo">Stereo-Matching</option>
+              <option value="full">Vollständiges Reference Mastering</option>
+            </select>
+          </div>
+          <button class="btn btn-primary" id="refRunBtn" disabled>Korrektur berechnen</button>
+        </div>
+        <p class="fineprint">Die Referenz ist ein klanglicher Vergleich, keine absolute Wahrheit. Korrekturen sind begrenzt und überschreiben keine Sicherheitsregeln.</p>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h3>Delta-Analyse</h3></div>
+        <div id="refDeltas" class="deltas"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h3>Vorschläge</h3></div>
+        <div id="refSuggestions"></div>
+        <button class="btn" id="refApplyBtn" hidden>Als Processing-Profil übernehmen</button>
+      </section>
+    </div>
+  </section>
+
+  <!-- ═════════════════════════════════════════════════ MUSIC INTELLIGENCE -->
+  <section class="view" id="view-music" role="tabpanel">
+    <div class="empty" id="musicEmpty">Lade zuerst eine Datei im Studio.</div>
+    <div id="musicBody" hidden>
+      <section class="panel">
+        <div class="panel-head"><h3>Songstruktur</h3>
+          <button class="btn btn-ghost btn-sm" id="musicRunBtn">Analyse (neu) starten</button></div>
+        <canvas id="structCanvas" class="chart" height="110" aria-label="Songstruktur-Timeline"></canvas>
+        <div id="structList" class="struct-list"></div>
+      </section>
+      <div class="two-col">
+        <section class="panel">
+          <div class="panel-head"><h3>Tempo &amp; Rhythmus</h3></div>
+          <div id="tempoFacts" class="fact-grid"></div>
+          <canvas id="beatCanvas" class="chart" height="140" aria-label="Beats und Onsets"></canvas>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h3>Tonart &amp; Harmonie</h3></div>
+          <div id="keyFacts" class="fact-grid"></div>
+          <canvas id="chromaCanvas" class="chart" height="140" aria-label="Chroma-Verteilung"></canvas>
+          <div id="chordList" class="chord-list"></div>
+        </section>
+      </div>
+      <div class="two-col">
+        <section class="panel">
+          <div class="panel-head"><h3>Klangquellen-Hypothesen</h3></div>
+          <div id="instrumentList" class="instr-list"></div>
+          <p class="fineprint">Ohne trainierte Modelle ist Instrumentenerkennung nur eingeschränkt möglich — dies sind Hypothesen aus Signalmerkmalen, keine sicheren Ergebnisse.</p>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h3>Klangcharakter</h3></div>
+          <div id="characterAxes" class="axes"></div>
+          <div id="moodHints" class="mood"></div>
+        </section>
+      </div>
+      <section class="panel">
+        <div class="panel-head"><h3>Analysebericht</h3></div>
+        <div class="row">
+          <button class="btn" id="reportMdBtn">Bericht als Markdown</button>
+          <button class="btn" id="reportJsonBtn">Bericht als JSON</button>
+        </div>
+        <div id="reportPreview" class="report-preview"></div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ═════════════════════════════════════════════════════════ LERNEN -->
+  <section class="view" id="view-lernen" role="tabpanel" aria-labelledby="tab-lernen">
+    <div id="tutorialRoot">
+      <p class="fineprint">Lernmodus wird geladen …</p>
+    </div>
+  </section>
+
+  <!-- ═════════════════════════════════════════════════════════ PROJEKTE -->
+  <section class="view" id="view-projects" role="tabpanel">
+    <section class="panel">
+      <div class="panel-head"><h3>Gespeicherte Projekte</h3><button class="btn btn-ghost btn-sm" id="refreshProjectsBtn">Aktualisieren</button></div>
+      <div id="projectList" class="list"></div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h3>Lokaler Speicher</h3></div>
+      <div id="storageInfo" class="fact-grid"></div>
+      <div class="row">
+        <button class="btn" id="persistBtn">Persistenten Speicher anfordern</button>
+        <button class="btn btn-ghost" id="clearAudioBtn">Eingebettetes Audio löschen</button>
+        <button class="btn" id="backupBtn">Backup speichern (.gz)</button>
+        <button class="btn btn-ghost" id="restoreBtn">Backup laden</button>
+        <input type="file" id="restoreInput" accept=".gz,.json,application/gzip,application/json" hidden>
+      </div>
+      <p class="fineprint" id="backupHint">Backups werden gzip-komprimiert gespeichert
+      (typisch 80–90 % kleiner). Die Datei enthält Metadaten, Analysen und Einstellungen —
+      <strong>keine Audiodaten</strong>. Ein unkomprimiertes JSON wird beim Laden ebenfalls akzeptiert.</p>
+    </section>
+  </section>
+
+  <!-- ══════════════════════════════════════════════════════════ PRESETS -->
+  <section class="view" id="view-presets" role="tabpanel">
+    <section class="panel">
+      <div class="panel-head"><h3>Aktuelles Profil speichern</h3></div>
+      <div class="row">
+        <input type="text" id="presetName" placeholder="Preset-Name" maxlength="60">
+        <button class="btn btn-primary" id="savePresetBtn">Speichern</button>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h3>Eigene Presets</h3></div>
+      <div id="presetList" class="list"></div>
+    </section>
+  </section>
+
+  <!-- ═════════════════════════════════════════════════════ EINSTELLUNGEN -->
+  <section class="view" id="view-settings" role="tabpanel">
+    <section class="panel">
+      <div class="panel-head"><h3>Export-Standards</h3></div>
+      <div class="settings-grid">
+        <label class="field"><span>Standard-Exportprofil</span>
+          <select id="setExportProfile">
+            <option value="streaming">Streaming</option>
+            <option value="cd">CD</option>
+            <option value="hires">High Resolution</option>
+            <option value="custom">Custom</option>
+          </select>
+        </label>
+        <label class="field"><span>Lautheitsziel (LUFS)</span>
+          <input type="number" id="setLufs" value="-14" step="0.1" min="-30" max="0">
+        </label>
+        <label class="field"><span>True-Peak-Decke (dBTP)</span>
+          <input type="number" id="setCeiling" value="-1" step="0.1" min="-12" max="0">
+        </label>
+        <label class="field chk-field"><input type="checkbox" id="setDither" checked> <span>Dither bei Bit-Reduktion</span></label>
+        <label class="field chk-field"><input type="checkbox" id="setAbMatch" checked> <span>A/B immer lautheitsangepasst</span></label>
+        <label class="field chk-field"><input type="checkbox" id="setMusicAuto" checked> <span>Music Intelligence automatisch nach Import</span></label>
+      </div>
+      <button class="btn btn-primary" id="saveSettingsBtn">Einstellungen speichern</button>
+      <div class="status" id="settingsStatus" role="status" aria-live="polite"></div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h3>Über diese Anwendung</h3></div>
+      <p class="prose">
+        <strong>Indieaner Mastering Studio</strong> arbeitet vollständig lokal: keine KI, keine ML-Modelle,
+        keine Cloud, keine kostenpflichtigen APIs. Audio wird nie hochgeladen. Alle Analysewerte stammen aus
+        tatsächlich gemessenen Signaldaten; alle DSP-Ketten laufen im Browser.
+      </p>
+      <p class="prose">
+        Lautheit nach ITU-R BS.1770 / EBU R128, True Peak über 4×-Oversampling, EQ als RBJ-Biquads,
+        Limiter mit Lookahead und True-Peak-Erkennung. Musik-Analyse über Spectral-Flux-Onsets,
+        Autokorrelations-Tempo, Chroma + Krumhansl-Profile und Self-Similarity — deterministisch, ohne ML.
+      </p>
+      <p class="prose small">
+        Messwerte sind reproduzierbar, aber nicht unfehlbar. Musik- und Mix-Analysen enthalten
+        Schätzungen und sind als solche gekennzeichnet. Lizenz- und Referenzdokumentation:
+        <code>docs/THIRD_PARTY_LICENSES.md</code>, <code>docs/TECHNICAL_REFERENCES.md</code>,
+        <code>docs/DEPENDENCY_AUDIT.md</code>.
+      </p>
+      <button class="btn btn-ghost" id="resetAppBtn">Einstellungen zurücksetzen</button>
+    </section>
+  </section>
+
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<dialog id="helpDialog">
+  <div class="dialog-head"><h2>Tastaturkürzel &amp; Hinweise</h2><button class="btn btn-icon" id="helpClose" aria-label="Schließen">✕</button></div>
+  <table class="kbd-table">
+    <tr><td><kbd>Leertaste</kbd></td><td>Wiedergabe / Pause</td></tr>
+    <tr><td><kbd>A</kbd></td><td>Zwischen Original und Master umschalten</td></tr>
+    <tr><td><kbd>M</kbd></td><td>Mastering starten</td></tr>
+    <tr><td><kbd>E</kbd></td><td>Export öffnen</td></tr>
+    <tr><td><kbd>1</kbd>–<kbd>9</kbd></td><td>Ansicht wechseln</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>Dialog schließen</td></tr>
+  </table>
+  <p class="fineprint">Alle Verarbeitung ist lokal und deterministisch. Originaldateien werden nicht verändert.</p>
+</dialog>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

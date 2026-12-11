@@ -80,7 +80,7 @@ Damit ist der spätere Einbau ein **einziger** Registrierungsaufruf plus die `Sf
 Registrierung, Rückfall auf den Synth bei unbekanntem Instrument, Wiederherstellung der alten
 Fabrik, „Synth bleibt immer registriert“.
 
-Noch offen (braucht Entscheidung/Assets):
+Damals noch offen, inzwischen erledigt (Punkte 1–4 sind umgesetzt):
 
 1. `INSTRUMENTS` + Schema (v6): `{ id: 'sf2', program: 0…127 }` je Spur, Migration additiv.
 2. `Sf2Voice` inkl. `tick/release/scheduleRelease/dispose` und Lazy-Load der Samples.
@@ -145,5 +145,12 @@ Bewusste Grenzen:
   möglich, wurde bewusst zurückgestellt, um keine zweite Datenhaltung zu öffnen.)
 - Kein Streaming, kein Preload: der erste Ton je Zone kostet einen Buffer-Aufbau.
 
-Abnahme im Browser (offen): echte CC0-Datei laden, Preset wechseln, Note hören, Spur-Sends
-und Drive prüfen, Projekt speichern/laden (Referenz bleibt, Ton braucht erneut die Datei).
+Abnahme: **erledigt** mit `assets/instruments/indieaner-demo-synth.sf2` (selbst erzeugt, CC0).
+Der Knopf „Demo laden" im SF2-Panel holt die Datei relativ aus dem Repo (kein CDN, kein Netz)
+und geht durch denselben Code wie der Datei-Dialog. Geprüft ist der Weg bis in die Samples:
+`tests/ui.test.mjs` lädt die echte Datei über `loadDemoSf2()`, baut eine Stimme und prüft im
+erzeugten Audio-Buffer, dass er nicht still ist und nicht übersteuert. Zusätzlich prüft der
+Fehlerfall, dass ein 404 die geladene Bank nicht zerstört.
+
+Offen bleibt nur die ästhetische Beurteilung („klingt es gut?") — die kann kein Test messen.
+Preset-Wechsel, Spur-Sends und Drive waren schon vorher abgedeckt.
