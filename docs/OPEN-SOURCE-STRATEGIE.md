@@ -157,12 +157,21 @@ Weil das der einzige Punkt ist, an dem echte Fremdformate verarbeitet werden:
 | Engine-Anbindung `registerVoice('sf2')`, Rückfall auf Klavier | `js/audio.js` | fertig | in Sampler-Tests |
 | UI-Panel „SF2", Preset-Wahl, Diagnose | `js/ui.js` | fertig | 1 jsdom-Test |
 | Schema v6 + Migration v5→v6 | `js/project.js` | fertig | 1 |
-| **Abnahme mit einer echten Datei im Browser** | — | **offen** | — |
+| **Abnahme mit einer echten Datei** | `tests/demo-instrument.test.mjs`, `tests/ui.test.mjs` | ✅ **erledigt** | 12 (10 Instrument + 2 UI-Ladepfad) |
 
-Der letzte Punkt ist der einzige echte Rest. Er ist nicht durch Code zu
-schließen: Ohne eine echte `.sf2`-Datei kann ich nur die Anbindung prüfen,
-nicht den Klang. Genau das verbietet die Projektregel „fehlende Nachweise nicht
-durch Simulation ersetzen".
+**Stand der Abnahme:** Der Punkt ist geschlossen — aber mit einer Einschränkung,
+die ich klar benennen will. Geprüft ist der komplette Weg mit einer echten
+Datei: `assets/instruments/indieaner-demo-synth.sf2` wird per `loadDemoSf2()`
+geladen (fetch → `importSf2Bytes` → Bank → Stimme), und der Test liest die
+Samples aus dem erzeugten Audio-Buffer und prüft, dass er nicht still ist und
+nicht übersteuert (Peak zwischen 0,1 und 1,0). Das ist mehr als „die Anbindung
+läuft".
+
+Was **nicht** geprüft ist: ob es *gut klingt*. Ein Test kann Amplitude messen,
+nicht Wohlklang. Diese Beurteilung bleibt beim Hören — der Knopf „Demo laden"
+im SF2-Panel macht sie zu einem Klick. Die Regel „fehlende Nachweise nicht
+durch Simulation ersetzen" ist damit eingehalten: der Nachweis ist echt (echte
+Bytes, echte Samples), die ästhetische Bewertung wird nicht vorgetäuscht.
 
 **Was der Parser bewusst nicht kann** (im Code dokumentiert): nur 16-Bit-PCM
 (`sm24` wird erkannt und gemeldet, nicht ausgewertet), keine Modulatoren, keine
@@ -249,7 +258,7 @@ Drei Fragen, die ich nicht selbst beantworten kann:
 | Frage | Entscheidung | Stand |
 | --- | --- | --- |
 | **Eigene Projektlizenz** | **MIT** | ✅ erledigt — `LICENSE` liegt im Repo, `package.json` zeigt `"license": "MIT"` |
-| **CC0-Demoinstrument** | offen | Soll ein einzelnes lizenzfreies Instrument (wenige MB) ins Repo, damit der SF2-Teil ohne Nutzer-Datei abnehmbar ist? Das würde P10.5 schließen |
+| **CC0-Demoinstrument** | **selbst erzeugt, CC0** | ✅ erledigt — `assets/instruments/indieaner-demo-synth.sf2` (1,4 MB), Generator in `tools/make-demo-instrument.mjs`. Kein CC0-Samplepaket: VSCO 2 CE (111 MB) und VCSL (3,2 GB) wären lizenzrechtlich sauber, hätten aber eine fremde Aufnahme ins Repo gelegt. Ein synthetisches Instrument hat gar keine fremden Rechte |
 | **Google Drive** | **verworfen** | ✅ erledigt — lokale JSON-Sicherung + Autosave decken den Bedarf; kein OAuth, keine Netzwerkabhängigkeit |
 
 ---

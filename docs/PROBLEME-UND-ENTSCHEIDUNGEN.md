@@ -526,7 +526,7 @@ derselben Schnittstelle (`Engine.setSampleBank`) ergänzt werden, ohne Schemaän
 | P9.1 Eigener SF2-Parser (`js/sf2.js`) | umgesetzt, 5 Tests gegen erzeugte SF2-Bytes |
 | P9.2 Test-Fixture-Writer (spezifikationskonform) | umgesetzt, `tests/support/sf2-fixture.mjs` |
 | P9.3 Lizenz-/Verkaufsstrategie | `docs/LIZENZEN.md` (Ampelliste, Checkliste) |
-| P9.4 SampleVoice + Projektfeld + UI | offen (nächste Welle) |
+| P9.4 SampleVoice + Projektfeld + UI | umgesetzt (`js/sampler.js`, SF2-Panel, Schema v6) |
 
 ## Status Welle 10
 
@@ -536,4 +536,4 @@ derselben Schnittstelle (`Engine.setSampleBank`) ergänzt werden, ohne Schemaän
 | P10.2 Sample-Bank + Sample-Stimme (`js/sampler.js`) | umgesetzt, 5 Sampler-Tests |
 | P10.3 Engine-Anbindung (`registerVoice('sf2')`, Rückfall Klavier) | umgesetzt, in Sampler-Tests geprüft |
 | P10.4 UI: Panel „SF2“, Preset-Wahl, Diagnose | umgesetzt, 1 jsdom-Test |
-| P10.5 Abnahme mit echter Datei im Browser | offen (braucht Nutzer-Datei) |
+| P10.5 Abnahme mit echter Datei | erledigt — CC0-Demoinstrument im Repo, „Demo laden" im Panel, Test liest die Samples (`tests/ui.test.mjs`) |

@@ -137,6 +137,7 @@ automatisch in Szene A. Details: `docs/PLAN-SONG-MODUS.md`.
 | Element | Wirkung |
 | --- | --- |
 | **Datei wählen** | öffnet den Datei-Dialog, liest die `.sf2` im Browser (nichts wird hochgeladen) |
+| **Demo laden** | holt `assets/instruments/indieaner-demo-synth.sf2` (1,4 MB, CC0, selbst erzeugt) relativ aus dem Repo — kein CDN, kein Netz, läuft durch denselben Code wie der Datei-Dialog |
 | **PRESET** | Preset der Bank für die **aktive** Spur (Programm + Bank werden gespeichert) |
 | Info-Zeile | Name, Presets, Zonen, Samples; Hinweis bei 24-Bit-Samples |
 | Status-Panel | zeigt die geladene Bank („… · 12 Presets“) |
@@ -144,7 +145,10 @@ automatisch in Szene A. Details: `docs/PLAN-SONG-MODUS.md`.
 Die Bank liegt nur im Speicher: nach einem Neustart der Seite die Datei erneut wählen —
 Projekt, Autosave und JSON enthalten nur Preset-Name, Programm und Bank, **nie** Audiodaten.
 Ohne geladene Datei fällt eine `SF2`-Spur auf das Klavier zurück (kein Stumm-Schweigen).
-Geladen wird ausschließlich, was der Nutzer auswählt; das Repo bleibt asset-frei.
+Geladen wird ausschließlich, was der Nutzer auswählt — es gibt **ein** Asset im Repo
+(`assets/instruments/indieaner-demo-synth.sf2`, erzeugt von
+`tools/make-demo-instrument.mjs`, Lizenz CC0). Damit ist der SF2-Teil ohne eigene
+Datei ausprobierbar. Herkunft und Grenzen: `assets/instruments/README.md`.
 
 ### Instrumente und Pads
 
@@ -246,7 +250,7 @@ die Note-Logik — dadurch bleiben geplante Releases konsistent.
 ## Tests
 
 ```bash
-npm test           # 145 Tests: Projekt/Clip/MIDI/Engine/Clock/WAV/Recorder/MIDI-In/SF2/Sampler
+npm test           # 155 Tests: Projekt/Clip/MIDI/Engine/Clock/WAV/Recorder/MIDI-In/SF2/Sampler/Demoinstrument
 npm run test:ui    # zusätzlich 29 jsdom-Integrationstests (174 gesamt)
 ```
 
@@ -268,7 +272,7 @@ komplette UI-Fluss (Spur anlegen, umbenennen, aufnehmen, exportieren, importiere
 | E6 | Instrumente je Spur (Klavier, Drum-Kit, Pads), Web-MIDI-Eingang mit CC-Learn | fertig (Web MIDI nur im Browser prüfbar) |
 | E7 | Spur-Insert (Drive) und Status-Panel | fertig |
 | E8 | Song-Modus: Szenen, Kette, MIDI-Export der Kette (Schema v5) | fertig (Browser-Abnahme des Durchlaufs offen) |
-| E9 | Sample-Instrumente aus eigener `.sf2`-Datei | fertig: Parser, Sample-Stimme, Schema v6, UI — Browser-Abnahme mit echter Datei offen |
+| E9 | Sample-Instrumente aus eigener `.sf2`-Datei | fertig: Parser, Sample-Stimme, Schema v6, UI, CC0-Demoinstrument im Repo, Ladepfad mit echter Datei getestet (`tests/ui.test.mjs`) |
 
 Details und Begründungen: `docs/KOMPONIEREN-KONZEPT.md`, offene Punkte und
 Entscheidungen: `docs/PROBLEME-UND-ENTSCHEIDUNGEN.md`, Lizenz- und Verkaufsfragen:

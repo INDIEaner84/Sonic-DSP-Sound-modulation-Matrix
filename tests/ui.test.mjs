@@ -538,6 +538,79 @@ if (!JSDOM) {
     eq(errors, []);
   });
 
+  test('SF2: Demo-Instrument aus dem Repo laden (echte Datei, echter Pfad)', async () => {
+    /* Dies ist die Abnahme, die vorher offen war: eine echte .sf2-Datei aus dem
+     * Repository durch den echten Ladepfad (fetch → importSf2Bytes → Bank →
+     * Stimme). Geprüft werden nicht nur "keine Fehler", sondern die Bytes, die
+     * tatsächlich in der Audio-Buffer landen. */
+    const demoPath = path.join(ROOT, 'assets', 'instruments', 'indieaner-demo-synth.sf2');
+    assert(fs.existsSync(demoPath), 'Demo-Instrument fehlt im Repo');
+
+    const realBytes = fs.readFileSync(demoPath);
+    assert(realBytes.length > 100 * 1024, `Datei zu klein: ${realBytes.length} B`);
+
+    // fetch so ersetzen, dass er die echte Datei liefert — der App-Code bleibt
+    // unverändert und bekommt einen normalen Response.
+    const originalFetch = globalThis.fetch;
+    const seen = [];
+    globalThis.fetch = async (url) => {
+      seen.push(url);
+      const data = fs.readFileSync(path.join(ROOT, String(url)));
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength),
+      };
+    };
+    try {
+      const loaded = await mod.loadDemoSf2();
+      assert(loaded.ok, (loaded.errors || []).join(' | '));
+      eq(seen.length, 1, 'genau ein Aufruf');
+      eq(seen[0], mod.DEMO_SF2_PATH, 'relativer Pfad, kein CDN');
+      assert(!/^https?:/.test(seen[0]), 'keine absolute URL');
+      eq(loaded.bank.info.presets, 1);
+      eq(loaded.bank.info.zones, 12);
+      eq(loaded.bank.info.has24Bit, false);
+      eq(doc.getElementById('sf2Tag').textContent, '1 PRESETS');
+      eq(project.tracks[0].sample.name, 'indieaner-demo-synth.sf2');
+
+      // Stimme für einen Ton innerhalb der Zonen: Buffer muss echte Samples
+      // enthalten, nicht Stille.
+      const voice = engine.noteOn(project.tracks[0].id, 57, 0.8);
+      eq(voice.kind, 'sf2', 'Stimme aus der Demo-Bank');
+      const buffer = voice.src.buffer;
+      const channel = buffer.getChannelData(0);
+      eq(channel.length > 10000, true, `Buffer zu kurz: ${channel.length}`);
+      let peak = 0;
+      for (let i = 0; i < channel.length; i++) peak = Math.max(peak, Math.abs(channel[i]));
+      assert(peak > 0.1, `Buffer ist praktisch Stille (Peak ${peak})`);
+      assert(peak <= 1, `Buffer übersteuert (Peak ${peak})`);
+      voice.release(engine.ctx.currentTime);
+      eq(errors, []);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test('SF2: fehlendes Demo-Instrument wird benannt, Bank bleibt erhalten', async () => {
+    /* Der realistische Fehlerfall: Server ohne assets/ (z. B. nur index.html
+     * kopiert) oder Tippfehler im Pfad. Die Meldung muss den Grund nennen und
+     * die bereits geladene Bank darf nicht zerstört werden. */
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => ({ ok: false, status: 404, statusText: 'Not Found' });
+    try {
+      const before = doc.getElementById('sf2Tag').textContent;
+      const result = await mod.loadDemoSf2();
+      eq(result.ok, false, 'Laden muss scheitern');
+      assert(/404/.test(result.errors[0]), `Meldung nennt den Status: ${result.errors[0]}`);
+      assert(doc.getElementById('toast').textContent.includes('nicht ladbar'),
+        doc.getElementById('toast').textContent);
+      eq(doc.getElementById('sf2Tag').textContent, before, 'Bank bleibt unverändert');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   test('MIDI-Panel zeigt Zustand, Learn bleibt ohne Verbindung gesperrt', async () => {
     eq(doc.getElementById('midiStatus').textContent.length > 0, true);
     assert(doc.getElementById('midiLearnBtn').disabled, 'Learn muss ohne Verbindung gesperrt sein');

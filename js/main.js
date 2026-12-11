@@ -866,6 +866,7 @@ function refreshInstrumentUi() {
 
 const sf2FileEl = document.getElementById('sf2File');
 const sf2LoadBtn = document.getElementById('sf2LoadBtn');
+const sf2DemoBtn = document.getElementById('sf2DemoBtn');
 const sf2PresetEl = document.getElementById('sf2Preset');
 const sf2InfoEl = document.getElementById('sf2Info');
 const sf2TagEl = document.getElementById('sf2Tag');
@@ -959,6 +960,45 @@ async function loadSf2File(file) {
 
 if (sf2LoadBtn && sf2FileEl) {
   sf2LoadBtn.addEventListener('click', () => sf2FileEl.click());
+}
+
+/* Demo-Instrument aus dem Repo laden.
+ * Derselbe Codepfad wie der Datei-Dialog (importSf2Bytes) — nur die Bytes
+ * kommen per fetch statt per FileReader. Kein Netz: die Datei liegt neben der
+ * App, der Aufruf ist relativ und funktioniert damit auch als PWA-Cache-Treffer.
+ * Fehler werden benannt, nicht verschluckt: fehlt die Datei (z. B. weil nur
+ * index.html kopiert wurde), steht das im Toast. */
+export const DEMO_SF2_PATH = 'assets/instruments/indieaner-demo-synth.sf2';
+
+export async function loadDemoSf2(path = DEMO_SF2_PATH) {
+  if (!engine.ctx) {
+    toast('Erst „AUDIO STARTEN" – Samples brauchen laufendes Audio', 'warn');
+    return { ok: false, errors: ['Audio nicht gestartet'] };
+  }
+  let buffer;
+  try {
+    const response = await fetch(path);
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status} für ${path}`);
+    }
+    buffer = await response.arrayBuffer();
+  } catch (err) {
+    const detail = String(err && err.message ? err.message : err);
+    toast(`Demo-Instrument nicht ladbar: ${detail}`, 'err');
+    return { ok: false, errors: [detail] };
+  }
+  return importSf2Bytes(new Uint8Array(buffer), path.split('/').pop());
+}
+
+if (sf2DemoBtn) {
+  sf2DemoBtn.addEventListener('click', async () => {
+    sf2DemoBtn.disabled = true;
+    try {
+      await loadDemoSf2();
+    } finally {
+      sf2DemoBtn.disabled = false;
+    }
+  });
 }
 
 if (sf2FileEl) {

@@ -116,7 +116,7 @@ Keine Attrappen — diese Funktionen fehlen und sind als fehlend gekennzeichnet:
 ## Dokumentation
 
 - [`docs/TECHNICAL_REFERENCES.md`](../docs/TECHNICAL_REFERENCES.md) — Verfahren, Formeln, Quellen, Grenzen
-- [`docs/THIRD_PARTY_LICENSES.md`](../docs/THIRD_PARTY_LICENSES.md) — Lizenzlage (kein fremder Code)
+- [`docs/THIRD_PARTY_LICENSES.md`](../docs/THIRD_PARTY_LICENSES.md) — Lizenzlage (eine Fremddatei: fflate, MIT)
 - [`docs/DEPENDENCY_AUDIT.md`](../docs/DEPENDENCY_AUDIT.md) — Abhängigkeiten, Sicherheit, Datenflüsse
 
 ## Lernmodus
@@ -130,8 +130,12 @@ Details in [`docs/LERNMODUS.md`](../docs/LERNMODUS.md).
 
 ## Lizenz
 
-MIT — siehe [`LICENSE`](../LICENSE). Die App hat keine Laufzeit-Abhängigkeiten;
-einzige Abhängigkeit ist `jsdom` (MIT, dev-only für UI-Tests).
+MIT — siehe [`LICENSE`](../LICENSE).
+
+Eine einzige fremde Codedatei wird mitgeliefert: `fflate` 0.8.4 (MIT) in
+`vendor/fflate.js`, samt Lizenztext in `vendor/fflate.LICENSE`. Sie liegt im
+Repo und wird nicht nachgeladen — die App bleibt offline lauffähig. Alles
+andere ist eigene Arbeit; `jsdom` ist dev-only für die UI-Tests.
 
 ## Tastatur
 
