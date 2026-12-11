@@ -234,3 +234,4 @@ Test etwas aussagt").
 | `docs/THIRD_PARTY_LICENSES.md` | Lizenzlage |
 | `docs/DEPENDENCY_AUDIT.md` | Abhängigkeiten, Sicherheit, Datenflüsse |
 | `docs/ABSCHLUSSBERICHT.md` | Dieses Dokument |
+| `docs/OPEN-SOURCE-STRATEGIE.md` | Bilanz aller geprüften Fremdprojekte: eingebunden, selbst gebaut, abgelehnt, extern blockiert |

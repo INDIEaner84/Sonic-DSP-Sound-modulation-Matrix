@@ -7,6 +7,9 @@ Dieses Dokument ist die Entscheidungsgrundlage für den kommerziellen Vertrieb (
 Projekts oder eines daraus gebauten Produkts). Es ersetzt keine Rechtsberatung, hält aber
 jede Abhängigkeit mit Lizenz und Pflicht fest.
 
+> Konsolidierte Bilanz aller geprüften Fremdprojekte (eingebunden / abgelehnt /
+> extern blockiert): [`docs/OPEN-SOURCE-STRATEGIE.md`](OPEN-SOURCE-STRATEGIE.md)
+
 ## 1. Regeln für Code
 
 | Lizenz | Verkauf erlaubt | Pflichten |

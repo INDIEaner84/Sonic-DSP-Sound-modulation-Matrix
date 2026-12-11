@@ -3,6 +3,9 @@
 Stand: 2026-12-11 · Prüfumfang: `mastering/` (Unterprojekt) und die
 Beeinflussung des bestehenden Sonic-DSP-Projekts.
 
+> Vollständige Bilanz aller geprüften Fremdprojekte inkl. abgelehnter Kandidaten:
+> [`docs/OPEN-SOURCE-STRATEGIE.md`](OPEN-SOURCE-STRATEGIE.md)
+
 ## 1. Ergebnis in einem Satz
 
 **Das Mastering-Modul hat null Laufzeit-Abhängigkeiten** — kein NPM-Paket, keine

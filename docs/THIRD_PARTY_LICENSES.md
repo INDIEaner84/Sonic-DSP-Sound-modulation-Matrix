@@ -2,6 +2,9 @@
 
 Stand: 2026-12-11 · Gilt für das Unterprojekt `mastering/` in diesem Repository.
 
+> Gesamtbilanz über alle geprüften Fremdprojekte (auch der abgelehnten):
+> [`docs/OPEN-SOURCE-STRATEGIE.md`](OPEN-SOURCE-STRATEGIE.md)
+
 ## Kurzfassung
 
 **Das Mastering Studio enthält keinen fremden Quellcode.** Alle DSP-, Analyse-,
