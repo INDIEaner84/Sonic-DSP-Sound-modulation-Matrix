@@ -7,7 +7,9 @@
     "start": "node server.cjs",
     "dev": "node server.cjs",
     "test": "node tests/run.mjs",
-    "test:ui": "node tests/run.mjs --ui"
+    "test:ui": "node tests/run.mjs --ui",
+    "test:mastering": "node mastering/tests/run.mjs",
+    "test:all": "node tests/run.mjs && node mastering/tests/run.mjs"
   },
   "devDependencies": {
     "jsdom": "^24.1.3"

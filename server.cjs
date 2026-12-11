@@ -21,6 +21,7 @@ const MIME = {
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
   '.txt': 'text/plain; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
 const server = http.createServer((req, res) => {
@@ -47,6 +48,23 @@ const server = http.createServer((req, res) => {
   }
 
   fs.readFile(file, (err, data) => {
+    if (err && err.code === 'EISDIR') {
+      // Verzeichnis ohne Schrägstrich → dorthin umleiten (z. B. /mastering)
+      if (!pathname.endsWith('/')) {
+        res.writeHead(302, { Location: `${pathname}/` }).end();
+        return;
+      }
+      // Verzeichnis mit Schrägstrich → index.html ausliefern
+      fs.readFile(path.join(file, 'index.html'), (err2, indexData) => {
+        if (err2) {
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('404 — Not found');
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store' });
+        res.end(indexData);
+      });
+      return;
+    }
     if (err) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('404 — Not found');
       return;
