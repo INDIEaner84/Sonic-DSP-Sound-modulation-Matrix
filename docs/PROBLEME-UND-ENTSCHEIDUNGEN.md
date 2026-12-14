@@ -537,3 +537,76 @@ derselben Schnittstelle (`Engine.setSampleBank`) ergänzt werden, ohne Schemaän
 | P10.3 Engine-Anbindung (`registerVoice('sf2')`, Rückfall Klavier) | umgesetzt, in Sampler-Tests geprüft |
 | P10.4 UI: Panel „SF2“, Preset-Wahl, Diagnose | umgesetzt, 1 jsdom-Test |
 | P10.5 Abnahme mit echter Datei im Browser | offen (braucht Nutzer-Datei) |
+
+## Status Welle 11 — Noten-Editor, Undo/Redo, Arp, MIDI-Out, PWA
+
+| Paket | Status |
+| --- | --- |
+| P11.1 Clip-Editierung (`addNote/removeNote/moveNote/resizeNote/setVelocity/quantize/dedupe`) | umgesetzt, 6 Clip-Tests |
+| P11.2 Undo/Redo-Historie (`js/history.js`) + Sicherung (letzter Autosave) | umgesetzt, 5 Historientests, 2 jsdom-Tests |
+| P11.3 Noten-Editor als UI (`createNoteEditor`, Canvas + Velocity-Leiste) | umgesetzt, 3 jsdom-Tests, Browser-Abnahme offen |
+| P11.4 Metronom-Akzent (Taktanfang betont, erster Schlag des Loops stark) + LED | umgesetzt, 1 jsdom-Test |
+| P11.5 Schema v7 (`project.arp`, `project.play`) + Prüfung + Migration v6→v7 | umgesetzt, 1 Projekttest |
+| P11.6 Arp/Skala/Akkord (`js/arp.js`, Panel „Arp & Spiel") | umgesetzt, 6 Tests + 2 jsdom-Tests |
+| P11.7 MIDI-Ausgang (`js/midi-out.js`, Portwahl, Clock, Noten) | umgesetzt, 2 Tests, Hardware-Abnahme offen |
+| P11.8 Offline/PWA (`manifest.webmanifest`, `sw.js`, Icons, `js/pwa.js`) | umgesetzt, Syntax/Server-Smoke, Browser-Abnahme offen |
+| P11.9 Doku (README, dieses Update, UEBERGABE) | dieses Update |
+
+### E-41 — Noten werden direkt im Clip bearbeitet, nicht in einer Kopie
+
+Der Editor ändert die Event-Objekte des Clips (kein zweites Modell, keine
+Kopie). Editor-Aktionen laufen über `Clock.act(action)`; Undo/Redo sichern
+JSON-Schnappschüsse außerhalb (E-42). Einzelne Editor-Noten landen in einem
+eigenen, als `edited` markierten Take, damit „Undo letzter Take" weiterhin nur
+Aufnahmen zurücknimmt.
+
+**Folge:** Der Editor braucht keine eigene Persistenz; was er zeichnet, ist
+sofort im Autosave und im JSON.
+
+### E-42 — Historie über Schnappschüsse, nicht über Ereignisprotokolle
+
+`createHistory` speichert `serialize(project)` vor jeder Änderung (Deckel 60).
+Begründung: Inversionsprotokolle für jede Aktion wären fehleranfällig; ein
+Schnappschuss ist immer vollständig und wird durch `validateProject` geprüft
+zurückgeschrieben. Preis: Speicher pro Schritt (ein JSON) — bei max. 8 Spuren
+unkritisch.
+
+**Folge:** Neue Schreibpfade rufen `capture('Label')` **vor** der Mutation.
+Zusammenhängende Knob-/Matrix-Züge werden über ein 350-ms-Fenster zu einem
+Schritt zusammengefasst; das Label erscheint im Tooltip und im Toast.
+
+### E-43 — Sicherung = letzter erfolgreicher Autosave
+
+`saveNow()` legt zusätzlich einen Schnappschuss als „Sicherung" ab; der Button
+stellt ihn wieder her. Begründung: Der Panic-Knopf hört Töne, aber ein
+Fehlgriff im Editor/Arrangement braucht einen Weg zurück ohne Datei-Dialog.
+
+### E-44 — Arp/Skala/Griff sind Projekt-Einstellungen, keine Spur-Patches
+
+`project.arp` und `project.play` gelten für das Spielen der aktiven Spur (wie
+Mod-Wheel/Master projektweit sind). Begründung: Spielhilfen betreffen das
+Instrument in der Hand, nicht den Klang eines Patches; so wirken sie beim
+Spurenwechsel sofort und bleiben im JSON erhalten.
+
+**Folge:** `js/arp.js` bleibt rein (Sequenz aus Noten+Ticks, deterministisch mit
+`rand`), die Engine bleibt unberührt — die Clock plant Arp-Noten auf echten
+Audio-Zeiten, das normale Clip-Playback läuft daneben weiter.
+
+### E-45 — MIDI-Ausgang als eigener Encoder statt Web-MIDI-Objekt
+
+`js/midi-out.js` erzeugt rohe Bytes (Note/CC/Clock/Start/Stop) und testet sie
+ohne Browser; `createMidiOutput` wählt nur den Port und schickt die Bytes.
+Velocity akzeptiert 0…1 **und** 0…127. Clock läuft als 24 Impulse/Schlag über
+`setInterval` mit Intervall aus dem Projekt-Tempo.
+
+**Grenze:** Hardware-Abnahme (Latenz, Geräteverhalten) bleibt beim Nutzer.
+
+### E-46 — Offline über Service Worker, mit Cache-first und Auffrischung
+
+`sw.js` cached die Shell (HTML/JS/CSS/Manifest/Icons) unter `sonicdsp-v1` und
+liefert cache-first mit Hintergrund-Auffrischung. Kein Fremdasset; vom Nutzer
+geladene `.sf2` werden nicht abgefangen. Über `file://` wird die Registrierung
+übersprungen.
+
+**Folge:** Neue Dateien müssen in `SHELL` in `sw.js` eingetragen werden (sonst
+fehlen sie offline) — dafür gibt es keinen Build-Schritt, der das automatisch tut.

@@ -124,11 +124,16 @@ export function createKnob(parent, o) {
     const startN = clamp(toNorm(value), 0, 1);
     knob.classList.add('dragging');
 
+    let dragTouched = false;
     const onMove = (ev) => {
       const fine = ev.shiftKey ? 0.22 : 1;
       const n = clamp(startN - ((ev.clientY - startY) / opts.sensitivity) * fine, 0, 1);
       const nv = fromNorm(n);
       if (nv !== value) {
+        if (!dragTouched) {
+          dragTouched = true;
+          if (opts.onBefore) opts.onBefore();
+        }
         value = nv;
         commit();
       }
@@ -150,6 +155,7 @@ export function createKnob(parent, o) {
       e.preventDefault();
       const dir = e.deltaY > 0 ? -1 : 1;
       const n = clamp(toNorm(value) + dir * (e.shiftKey ? 0.004 : 0.02), 0, 1);
+      if (opts.onBefore) opts.onBefore();
       value = fromNorm(n);
       commit();
     },
@@ -165,6 +171,7 @@ export function createKnob(parent, o) {
     if (e.key === 'End') n = 1;
     if (n !== null) {
       e.preventDefault();
+      if (opts.onBefore) opts.onBefore();
       value = fromNorm(n);
       commit();
     }
@@ -173,6 +180,7 @@ export function createKnob(parent, o) {
   knob.addEventListener('dblclick', () => {
     const def = opts.def != null ? opts.def : opts.value;
     if (def != null) {
+      if (opts.onBefore) opts.onBefore();
       value = clamp(def, opts.min, opts.max);
       commit();
     }
@@ -300,7 +308,7 @@ export function createWheel(root, { value = 0, onChange }) {
 
 /* ------------------------------------------------------- Modulationsmatrix */
 
-export function createMatrix(root, { getPatch, onChange }) {
+export function createMatrix(root, { getPatch, onChange, beforeChange }) {
   root.innerHTML = '';
   const grid = document.createElement('div');
   grid.className = 'mx';
@@ -412,10 +420,15 @@ export function createMatrix(root, { getPatch, onChange }) {
         const startY = e.clientY;
         const startA = readAmount();
         cell.classList.add('dragging');
+        let touched = false;
 
         const onMove = (ev) => {
           const fine = ev.shiftKey ? 0.2 : 1;
           const a = clamp(startA - (ev.clientY - startY) * 0.9 * fine, -100, 100);
+          if (!touched && Math.abs(ev.clientY - startY) > 1) {
+            touched = true;
+            if (beforeChange) beforeChange();
+          }
           write(a);
         };
         const onUp = () => {
@@ -1349,4 +1362,353 @@ export function createPads(root, { onTrigger } = {}) {
       grid.dataset.instrument = instrument || 'synth';
     },
   };
+}
+
+/* ----------------------------------------------------------- Noten-Editor */
+
+/**
+ * Noten-Editor (Mini-Piano-Roll) für den Clip der aktiven Spur.
+ *
+ * Operationen sind rein auf Events bezogen und werden über Callbacks an die App
+ * gemeldet — der Editor kennt weder Projekt noch Audio:
+ *   onChange({ type: 'add'|'move'|'resize'|'remove', event?, ... })
+ *
+ * Bedienung:
+ *   leerer Platz + Ziehen   → neue Note (Dauer aus der Ziehweite)
+ *   Note greifen (Mitte)    → verschieben (Tick + Tonhöhe)
+ *   Note rechte Kante       → verlängern/verkürzen
+ *   Note rechtsklick        → löschen
+ *   Rad über Velocity-Slot  → Velocity der Note (nach Auswahl)
+ */
+export function createNoteEditor(root, { getClip, getLoopTicks, getStep, onEdit, onChange } = {}) {
+  const wrap = document.createElement('div');
+  wrap.className = 'ne';
+  const canvas = document.createElement('canvas');
+  canvas.className = 'ne-canvas';
+  canvas.setAttribute('aria-label', 'Noten-Editor');
+  canvas.tabIndex = 0;
+  wrap.appendChild(canvas);
+
+  const side = document.createElement('div');
+  side.className = 'ne-side';
+  const sideLabel = document.createElement('div');
+  sideLabel.className = 'ne-side-label';
+  sideLabel.textContent = 'VEL';
+  const sideBar = document.createElement('div');
+  sideBar.className = 'ne-side-bar';
+  const sideFill = document.createElement('div');
+  sideFill.className = 'ne-side-fill';
+  sideBar.appendChild(sideFill);
+  side.append(sideLabel, sideBar);
+  wrap.appendChild(side);
+
+  const info = document.createElement('div');
+  info.className = 'ne-info';
+  info.textContent = 'Note: leerer Platz = zeichnen · greifen = verschieben · Kante = Länge · Rechtsklick = löschen';
+  wrap.appendChild(info);
+
+  root.appendChild(wrap);
+
+  const g = canvas.getContext('2d');
+  let dpr = 1;
+  let W = 2;
+  let H = 2;
+  let selected = null;
+  let drag = null; // { kind: 'move'|'resize'|'new', ev, startTick, startDur, startNote, startX, startY }
+  let lo = 48;
+  let hi = 72;
+  let lastLayout = null;
+
+  function loopTicks() {
+    const v = getLoopTicks ? getLoopTicks() : 0;
+    return v > 0 ? v : 1920;
+  }
+
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+    W = Math.max(80, Math.round(rect.width || 600));
+    H = Math.max(80, Math.round(rect.height || 220));
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw();
+  }
+
+  const PAD_L = 30;
+  const PAD_T = 8;
+
+  function layout() {
+    const clip = getClip ? getClip() : null;
+    const events = clip ? clip.events.filter((e) => e.dur > 0) : [];
+    let minN = 48;
+    let maxN = 72;
+    for (const ev of events) {
+      if (ev.note < minN) minN = ev.note;
+      if (ev.note > maxN) maxN = ev.note;
+    }
+    /* Immer ein paar Töne Rand, damit man auch außerhalb zeichnen kann. */
+    lo = Math.max(0, minN - 4);
+    hi = Math.min(127, Math.max(maxN + 4, lo + 12));
+    const rows = hi - lo + 1;
+    const noteH = Math.max(6, Math.min(14, (H - PAD_T * 2) / rows));
+    const x0 = PAD_L;
+    const w = Math.max(10, W - PAD_L - 6);
+    return { events, rows, noteH, x0, w, loopT: loopTicks() };
+  }
+
+  const tickToX = (tick, L) => L.x0 + (tick / L.loopT) * L.w;
+  const xToTick = (x, L) => ((x - L.x0) / L.w) * L.loopT;
+  const noteToY = (note, L) => PAD_T + (hi - note) * L.noteH;
+  const yToNote = (y, L) => Math.round(hi - (y - PAD_T) / L.noteH);
+
+  function draw() {
+    const L = layout();
+    lastLayout = L;
+    g.clearRect(0, 0, W, H);
+
+    /* Hintergrund */
+    g.fillStyle = 'rgba(6, 9, 13, 0.9)';
+    g.fillRect(0, 0, W, H);
+
+    /* Raster: Takte (breit) und Quantize-Schritte (fein) */
+    const barTicks = 1920;
+    const step = getStep ? Math.max(1, getStep()) : 120;
+    g.lineWidth = 1;
+    for (let t = 0; t <= L.loopT; t += step) {
+      const x = Math.round(tickToX(t, L)) + 0.5;
+      const isBar = t % barTicks === 0;
+      const isBeat = t % 480 === 0;
+      g.strokeStyle = isBar ? 'rgba(150,175,205,0.30)' : isBeat ? 'rgba(150,175,205,0.16)' : 'rgba(150,175,205,0.07)';
+      g.beginPath();
+      g.moveTo(x, PAD_T);
+      g.lineTo(x, H - PAD_T);
+      g.stroke();
+    }
+
+    /* Tonhöhen-Zeilen (schwarz/weiß) */
+    for (let n = lo; n <= hi; n++) {
+      const y = noteToY(n, L);
+      const black = [1, 3, 6, 8, 10].includes(n % 12);
+      if (black) {
+        g.fillStyle = 'rgba(255,255,255,0.025)';
+        g.fillRect(PAD_L, y, L.w, L.noteH);
+      }
+      if (n % 12 === 0) {
+        g.fillStyle = 'rgba(150,175,205,0.55)';
+        g.font = '8px ui-monospace, Menlo, monospace';
+        g.textAlign = 'left';
+        g.fillText('C' + (Math.floor(n / 12) - 1), 4, y + L.noteH - 2);
+      }
+    }
+
+    /* Noten */
+    for (const ev of L.events) {
+      const x = tickToX(ev.tick, L);
+      const x2 = tickToX(ev.tick + ev.dur, L);
+      const y = noteToY(ev.note, L);
+      const w = Math.max(4, x2 - x);
+      const h = Math.max(5, L.noteH - 1);
+      const sel = ev === selected;
+      g.fillStyle = sel ? 'rgba(84,215,199,0.95)' : `rgba(255,178,69,${0.45 + ev.vel * 0.5})`;
+      g.fillRect(x, y, w, h);
+      g.strokeStyle = sel ? '#e8fff9' : 'rgba(0,0,0,0.45)';
+      g.lineWidth = 1;
+      g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    }
+
+    /* Auswahl-Leiste rechts (Velocity) */
+    sideFill.style.height = selected ? Math.round(selected.vel * 100) + '%' : '0%';
+    sideLabel.textContent = selected ? `VEL ${Math.round(selected.vel * 100)}` : 'VEL';
+  }
+
+  function hit(x, y) {
+    const L = lastLayout || layout();
+    const edge = 5;
+    for (let i = L.events.length - 1; i >= 0; i--) {
+      const ev = L.events[i];
+      const x1 = tickToX(ev.tick, L);
+      const x2 = tickToX(ev.tick + ev.dur, L);
+      const y1 = noteToY(ev.note, L);
+      const y2 = y1 + Math.max(5, L.noteH - 1);
+      if (y < y1 - 2 || y > y2 + 2 || x < x1 - edge || x > x2 + edge) continue;
+      if (x >= x2 - edge) return { kind: 'resize', ev };
+      return { kind: 'body', ev };
+    }
+    return null;
+  }
+
+  function localPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button === 2) {
+      const { x, y } = localPos(e);
+      const h = hit(x, y);
+      if (h) {
+        selected = null;
+        if (onEdit) onEdit({ type: 'remove', event: h.ev });
+        draw();
+      }
+      return;
+    }
+    if (e.button !== 0) return;
+    const L = lastLayout || layout();
+    const { x, y } = localPos(e);
+    const h = hit(x, y);
+    canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
+    if (h) {
+      selected = h.ev;
+      drag = {
+        kind: h.kind === 'resize' ? 'resize' : 'move',
+        ev: h.ev,
+        startTick: h.ev.tick,
+        startDur: h.ev.dur,
+        startNote: h.ev.note,
+        startX: x,
+        startY: y,
+        moved: false,
+      };
+      draw();
+      return;
+    }
+    /* Leerer Platz: neue Note, Länge folgt der Maus beim Ziehen. */
+    const tick = Math.max(0, Math.min(L.loopT - 1, Math.round(xToTick(x, L))));
+    const note = Math.max(0, Math.min(127, yToNote(y, L)));
+    selected = null;
+    drag = { kind: 'new', tick, note, startX: x, startY: y, moved: false };
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    const L = lastLayout || layout();
+    const { x, y } = localPos(e);
+    if (drag) {
+      if (Math.abs(x - drag.startX) > 2 || Math.abs(y - drag.startY) > 2) drag.moved = true;
+      if (drag.kind === 'new') {
+        const tick = Math.max(0, Math.min(L.loopT - 1, Math.round(xToTick(x, L))));
+        const note = Math.max(0, Math.min(127, yToNote(y, L)));
+        drag.tick = tick;
+        drag.note = note;
+        drawPreview(drag, L);
+      } else if (drag.kind === 'move') {
+        const dTick = Math.round((x - drag.startX) / L.w * L.loopT);
+        const dNote = -Math.round((y - drag.startY) / L.noteH);
+        const maxTick = Math.max(0, L.loopT - 1);
+        const next = Math.max(0, Math.min(maxTick, drag.startTick + dTick));
+        const nextNote = Math.max(0, Math.min(127, drag.startNote + dNote));
+        if (next !== drag.ev.tick || nextNote !== drag.ev.note) {
+          drag.ev.tick = next;
+          drag.ev.note = nextNote;
+          drag.moved = true;
+          draw();
+        }
+      } else if (drag.kind === 'resize') {
+        const dTick = Math.round((x - drag.startX) / L.w * L.loopT);
+        const nextDur = Math.max(1, drag.startDur + dTick);
+        if (nextDur !== drag.ev.dur) {
+          drag.ev.dur = nextDur;
+          drag.moved = true;
+          draw();
+        }
+      }
+      return;
+    }
+    const h = hit(x, y);
+    canvas.style.cursor = h ? (h.kind === 'resize' ? 'ew-resize' : 'grab') : 'crosshair';
+  });
+
+  function drawPreview(d, L) {
+    draw();
+    const x = tickToX(d.tick, L);
+    const y = noteToY(d.note, L);
+    g.fillStyle = 'rgba(84,215,199,0.45)';
+    g.fillRect(x, y, Math.max(4, 24), Math.max(5, L.noteH - 1));
+  }
+
+  function commitDrag(e) {
+    if (!drag) return;
+    const L = lastLayout || layout();
+    const d = drag;
+    drag = null;
+    if (d.kind === 'new') {
+      const step = getStep ? Math.max(1, getStep()) : 120;
+      const dur = Math.max(step, Math.round((e && e.clientX ? (localPos(e).x - d.startX) : 0) / L.w * L.loopT) || step);
+      if (onEdit) onEdit({ type: 'add', note: d.note, tick: d.tick, dur });
+    } else if (d.kind === 'move' && d.moved) {
+      if (onEdit) onEdit({ type: 'move', event: d.ev, tick: d.ev.tick, note: d.ev.note });
+    } else if (d.kind === 'resize' && d.moved) {
+      if (onEdit) onEdit({ type: 'resize', event: d.ev, dur: d.ev.dur });
+    }
+    draw();
+  }
+
+  canvas.addEventListener('pointerup', (e) => {
+    if (canvas.releasePointerCapture) {
+      try {
+        canvas.releasePointerCapture(e.pointerId);
+      } catch (err) {
+        /* egal */
+      }
+    }
+    commitDrag(e);
+  });
+  canvas.addEventListener('pointercancel', () => {
+    drag = null;
+    draw();
+  });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  /* Rad über dem Editor: Velocity der ausgewählten Note. */
+  canvas.addEventListener(
+    'wheel',
+    (e) => {
+      if (!selected) return;
+      e.preventDefault();
+      const next = Math.max(0.05, Math.min(1, selected.vel + (e.deltaY < 0 ? 0.05 : -0.05)));
+      selected.vel = next;
+      if (onEdit) onEdit({ type: 'velocity', event: selected, vel: next });
+      draw();
+    },
+    { passive: false }
+  );
+
+  canvas.addEventListener('keydown', (e) => {
+    if (!selected) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      const ev = selected;
+      selected = null;
+      if (onEdit) onEdit({ type: 'remove', event: ev });
+      draw();
+    }
+  });
+
+  if (typeof window !== 'undefined' && window.ResizeObserver) {
+    const ro = new ResizeObserver(() => resize());
+    ro.observe(canvas);
+  }
+
+  const api = {
+    el: wrap,
+    canvas,
+    resize,
+    refresh() {
+      const clip = getClip ? getClip() : null;
+      if (selected && clip && !clip.takeOf(selected)) selected = null;
+      draw();
+      if (onChange) onChange({ selected, count: clip ? clip.count : 0 });
+    },
+    select(ev) {
+      selected = ev || null;
+      draw();
+    },
+    get selection() {
+      return selected;
+    },
+  };
+
+  resize();
+  return api;
 }

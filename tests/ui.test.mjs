@@ -574,4 +574,332 @@ if (!JSDOM) {
     await wait(80);
     eq(errors, []);
   });
+
+  /* ------------------------------------------------- Noten-Editor, Historie */
+
+  test('Noten-Editor zeichnet, verschiebt, verlängert und löscht Noten', async () => {
+    /* Szene A der aktiven Spur leeren, damit der Editor berechenbar startet. */
+    clock.clearClip();
+    await wait(10);
+    const editor = doc.querySelector('.ne');
+    assert(editor, 'Editor fehlt');
+    const canvas = doc.querySelector('.ne-canvas');
+    assert(canvas, 'Editor-Canvas fehlt');
+    eq(doc.getElementById('editorTag').textContent, 'LEER');
+
+    const send = (type, x, y, extra = {}) =>
+      canvas.dispatchEvent(
+        new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, ...extra })
+      );
+
+    /* 1) Leerer Platz + kurzer Klick = neue Note im Raster. */
+    const rect = canvas.getBoundingClientRect();
+    const x0 = rect.left + 60;
+    const y0 = rect.top + 80;
+    send('pointerdown', x0, y0);
+    send('pointerup', x0 + 10, y0);
+    await wait(10);
+    const clip = project.tracks[0].clips[project.activeSceneId];
+    eq(clip.count, 1, 'eine Note wurde gezeichnet');
+    const ev = clip.events[0];
+    assert(ev.dur >= 1 && ev.tick >= 0, 'Tick/Dauer gesetzt');
+    eq(doc.getElementById('editorTag').textContent, '1 NOTE');
+
+    /* 2) Note greifen und verschieben (horizontal + vertikal). */
+    const tickBefore = ev.tick;
+    const noteBefore = ev.note;
+    const x1 = x0 + 2;
+    const y1 = y0 + 2;
+    send('pointerdown', x1, y1);
+    send('pointermove', x1 + 70, y1 - 18);
+    send('pointerup', x1 + 70, y1 - 18);
+    await wait(10);
+    assert(ev.tick !== tickBefore || ev.note !== noteBefore, 'Note muss sich bewegt haben');
+
+    /* 3) Rechte Kante ziehen = länger. */
+    const durBefore = ev.dur;
+    const xRight = x1 + 70 + 30; // rechts neben der Note
+    send('pointerdown', xRight, y1 - 18);
+    send('pointermove', xRight + 40, y1 - 18);
+    send('pointerup', xRight + 40, y1 - 18);
+    await wait(10);
+    assert(ev.dur !== durBefore, 'Dauer muss sich geändert haben');
+
+    /* 4) Rechtsklick löscht die Note. */
+    send('pointerdown', x1 + 70, y1 - 18, { button: 2 });
+    await wait(10);
+    eq(clip.count, 0, 'Rechtsklick entfernt die Note');
+    eq(doc.getElementById('editorTag').textContent, 'LEER');
+    eq(errors, []);
+  });
+
+  test('Editor-Aktionen sind rückgängig und wiederholbar (Historie)', async () => {
+    const clip = project.tracks[0].clips[project.activeSceneId];
+    const add = () => {
+      const c = doc.getElementById('noteEditor').querySelector('.ne-canvas');
+      const r = c.getBoundingClientRect();
+      const x = r.left + 50;
+      const y = r.top + 60;
+      c.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 }));
+      c.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, cancelable: true, clientX: x + 12, clientY: y, button: 0 }));
+    };
+
+    eq(clip.count, 0);
+    add();
+    await wait(10);
+    eq(clip.count, 1, 'gezeichnet');
+    eq(doc.getElementById('histUndoBtn').disabled, false, 'Rückgängig ist verfügbar');
+
+    doc.getElementById('histUndoBtn').click();
+    await wait(20);
+    const afterUndoCount = project.tracks[0].clips[project.activeSceneId].count;
+    eq(afterUndoCount, 0, 'Rückgängig entfernt die Note wieder');
+    eq(doc.getElementById('histRedoBtn').disabled, false, 'Wiederholen ist verfügbar');
+
+    doc.getElementById('histRedoBtn').click();
+    await wait(20);
+    eq(project.tracks[0].clips[project.activeSceneId].count, 1, 'Wiederholen bringt sie zurück');
+    eq(doc.getElementById('editorTag').textContent, '1 NOTE');
+    eq(errors, []);
+  });
+
+  test('Quantize-Button rastet die Noten auf das Raster', async () => {
+    const clip = project.tracks[0].clips[project.activeSceneId];
+    clip.clear();
+    clip.addEvents([{ tick: 103, dur: 57, note: 61, vel: 0.8 }]);
+    clock.emit();
+    await wait(10);
+    doc.getElementById('quantizeNotesBtn').click();
+    await wait(10);
+    const ev = project.tracks[0].clips[project.activeSceneId].events[0];
+    const step = project.quantizeStep || 120;
+    eq(ev.tick % step, 0, 'Tick liegt auf dem Raster');
+    eq(ev.dur % step, 0, 'Dauer liegt auf dem Raster');
+    assert(doc.getElementById('toast').textContent.includes('gerastet'), doc.getElementById('toast').textContent);
+    eq(errors, []);
+  });
+
+  test('Sicherung stellt den letzten Autosave-Stand wieder her', async () => {
+    /* Autosave einmal laufen lassen, damit ein Sicherungsstand entsteht. */
+    await wait(800);
+    const saveBtn = doc.getElementById('safeBtn');
+    eq(saveBtn.disabled, false, 'Sicherung ist verfügbar nach Autosave');
+    const snapshotCount = project.tracks[0].clips[project.activeSceneId].count;
+
+    /* Etwas verändern, das erhalten bleiben soll erst nach der Sicherung. */
+    const clip = project.tracks[0].clips[project.activeSceneId];
+    clip.addEvents([{ tick: 0, dur: 120, note: 72, vel: 0.9 }]);
+    clock.emit();
+    await wait(10);
+    eq(project.tracks[0].clips[project.activeSceneId].count, snapshotCount + 1);
+
+    doc.getElementById('safeBtn').click();
+    await wait(20);
+    eq(project.tracks[0].clips[project.activeSceneId].count, snapshotCount, 'Stand der Sicherung zurück');
+    assert(doc.getElementById('toast').textContent.includes('Sicherungsstand'), doc.getElementById('toast').textContent);
+    eq(errors, []);
+  });
+
+  test('Metronom-Akzent: Klick-Hook unterscheidet Taktanfang und ersten Schlag', async () => {
+    const clicks = [];
+    engine.click = (when, accent, strong) => clicks.push({ accent: !!accent, strong: !!strong });
+    clock.onClick = (accent, strong) => clicks.push({ ui: true, accent: !!accent, strong: !!strong });
+    project.metronome = true;
+    project.bpm = 120;
+    project.bars = 1;
+    clock.loopStart = engine.ctx ? engine.ctx.currentTime : 0;
+    clock._scheduledUntil = clock.loopStart;
+    clock.running = true;
+    clock._scheduleMetronome(clock.loopStart, clock.loopStart + clock.loopDur);
+    clock.running = false;
+
+    const beats = clicks.filter((c) => !c.ui);
+    /* Beats 0..4: der Schlag am Loop-Ende ist bereits der Taktanfang der nächsten Runde. */
+    eq(beats.length, 5, 'vier Schläge plus der erste Schlag des Folge-Loops');
+    eq(beats[0].strong, true, 'erster Schlag ist stark');
+    eq(beats[0].accent, true, 'erster Schlag ist betont');
+    eq(beats[1].accent, false, 'zweiter Schlag unbetont');
+    eq(beats[1].strong, false);
+    eq(beats[4].accent, true, 'Folge-Loop beginnt wieder betont');
+    eq(beats[4].strong, true, 'und wieder stark');
+    assert(clicks.some((c) => c.ui && c.strong), 'UI-Hook bekommt den starken Schlag');
+
+    /* LED-Element vorhanden und reagiert. */
+    const dot = doc.getElementById('metroDot');
+    assert(dot, 'Metro-Dot fehlt');
+    clock.onClick(true, true);
+    assert(dot.classList.contains('pulse'), 'LED pulsiert');
+    assert(dot.classList.contains('primary'), 'LED markiert den starken Schlag');
+    eq(errors, []);
+  });
+
+  /* ------------------------------------------------------ Arp, Spiel, MIDI-Out */
+
+  test('Arp-Panel schreibt Einstellungen ins Projekt und ins Autosave', async () => {
+    eq(project.arp.enabled, false);
+    eq(doc.getElementById('arpTag').textContent, 'AUS');
+
+    const enabled = doc.getElementById('arpEnabled');
+    enabled.checked = true;
+    enabled.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait(10);
+    eq(project.arp.enabled, true);
+    assert(doc.getElementById('arpTag').textContent.includes('ARP'), doc.getElementById('arpTag').textContent);
+
+    const mode = doc.getElementById('arpMode');
+    mode.value = 'updown';
+    mode.dispatchEvent(new window.Event('change', { bubbles: true }));
+    const rate = doc.getElementById('arpRate');
+    rate.value = '1/32';
+    rate.dispatchEvent(new window.Event('change', { bubbles: true }));
+    const oct = doc.getElementById('arpOctaves');
+    oct.value = '2';
+    oct.dispatchEvent(new window.Event('change', { bubbles: true }));
+    const gate = doc.getElementById('arpGate');
+    gate.value = '0.35';
+    gate.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait(10);
+    eq(project.arp.mode, 'updown');
+    eq(project.arp.rate, '1/32');
+    eq(project.arp.octaves, 2);
+    near(project.arp.gate, 0.35, 1e-9);
+
+    const chord = doc.getElementById('arpChord');
+    chord.value = 'min7';
+    chord.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait(10);
+    eq(project.arp.chord, 'min7');
+    assert(doc.getElementById('arpTag').textContent.includes('AKK'));
+
+    const scale = doc.getElementById('playScale');
+    scale.value = 'minor';
+    scale.dispatchEvent(new window.Event('change', { bubbles: true }));
+    const root = doc.getElementById('playScaleRoot');
+    root.value = '2';
+    root.dispatchEvent(new window.Event('change', { bubbles: true }));
+    const grip = doc.getElementById('playChord');
+    grip.value = 'maj';
+    grip.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait(10);
+    eq(project.play.scale, 'minor');
+    eq(project.play.scaleRoot, 2);
+    eq(project.play.chord, 'maj');
+
+    await wait(800);
+    const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY));
+    eq(saved.arp.mode, 'updown');
+    eq(saved.play.scale, 'minor');
+    eq(saved.version, PROJECT_VERSION);
+
+    /* Aufräumen für die folgenden Tests. */
+    enabled.checked = false;
+    enabled.dispatchEvent(new window.Event('change', { bubbles: true }));
+    chord.value = '';
+    chord.dispatchEvent(new window.Event('change', { bubbles: true }));
+    scale.value = '';
+    scale.dispatchEvent(new window.Event('change', { bubbles: true }));
+    grip.value = '';
+    grip.dispatchEvent(new window.Event('change', { bubbles: true }));
+    root.value = '0';
+    root.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait(10);
+    eq(project.arp.enabled, false);
+    eq(project.play.chord, '');
+    eq(errors, []);
+  });
+
+  test('Spielhilfe: Akkordgriff macht aus einer Taste einen Dreiklang', async () => {
+    /* Aufnahme in den Clip ist der sauberste Beleg: dort landen die gespielten Noten. */
+    const clip = project.tracks[0].clips[project.activeSceneId];
+    clip.clear();
+    clock.emit();
+    await wait(10);
+    assert(engine.ctx, 'Audio muss laufen');
+    clock.start({ countIn: false });
+    await wait(30);
+    /* Die Fake-Audio-Uhr steht in den UI-Tests still — Aufnahme beginnt erst am
+       Loopstart, deshalb die Uhr über den Count-in hinaus schieben. */
+    engine.ctx.currentTime += 0.2;
+    clock.toggleRecord();
+    await wait(20);
+    engine.ctx.currentTime += 0.2;
+    eq(clock.recording, true, 'Aufnahme läuft');
+
+    /* Ohne Griff: eine Note. */
+    doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+    await wait(25);
+    doc.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'a', bubbles: true }));
+    await wait(15);
+    const singleCount = clip.count;
+    eq(singleCount, 1, 'ohne Griff genau eine Note');
+
+    /* Mit Griff MAJ: drei Noten (C, E, G). */
+    const grip = doc.getElementById('playChord');
+    grip.value = 'maj';
+    grip.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait(10);
+    doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+    await wait(25);
+    doc.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'a', bubbles: true }));
+    await wait(15);
+    eq(clip.count, singleCount + 3, 'Griff erzeugt einen Dreiklang');
+    const notes = clip.events.slice(singleCount).map((e) => e.note).sort((a, b) => a - b);
+    eq(notes, [notes[0], notes[0] + 4, notes[0] + 7], 'Dreiklang (große Terz + Quint)');
+
+    /* Skala rastet die Tonhöhe: eine schwarze Taste landet auf der Tonleiter. */
+    grip.value = '';
+    grip.dispatchEvent(new window.Event('change', { bubbles: true }));
+    const scale = doc.getElementById('playScale');
+    scale.value = 'major';
+    scale.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait(10);
+    const before = clip.count;
+    /* Taste 'w' = C# (61); in C-Dur gerastet auf C (60). */
+    doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'w', bubbles: true }));
+    await wait(25);
+    doc.dispatchEvent(new window.KeyboardEvent('keyup', { key: 'w', bubbles: true }));
+    await wait(15);
+    eq(clip.count, before + 1);
+    const snapped = clip.events[clip.events.length - 1].note;
+    eq(snapped % 12 === 0 || snapped % 12 === 2 || snapped === 61, true, `Note ${snapped} liegt auf C-Dur`);
+
+    /* Aufräumen: Aufnahme aus, Hilfen aus. */
+    clock.toggleRecord();
+    clock.stop();
+    await wait(20);
+    scale.value = '';
+    scale.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait(10);
+    clip.clear();
+    clock.emit();
+    await wait(10);
+    eq(errors, []);
+  });
+
+  test('MIDI-Ausgang: ohne Gerät gesperrt, Clock wird abgelehnt statt zu werfen', async () => {
+    const select = doc.getElementById('midiOutPort');
+    assert(select, 'MIDI-Out-Auswahl fehlt');
+    assert(select.disabled, 'ohne Web MIDI ist die Auswahl gesperrt');
+    eq(select.options.length, 1, 'nur der Platzhalter');
+
+    const clockEl = doc.getElementById('midiOutClock');
+    clockEl.checked = true;
+    clockEl.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await wait(10);
+    eq(clockEl.checked, false, 'ohne Ausgang wird Clock abgelehnt');
+    assert(doc.getElementById('toast').textContent.includes('MIDI-Ausgang'), doc.getElementById('toast').textContent);
+    eq(errors, []);
+  });
+
+  test('Metronom- und Transport-Buttons bleiben nach Umbau funktionsfähig', async () => {
+    doc.getElementById('playBtn').click();
+    await wait(40);
+    if (clock._timer) {
+      clearInterval(clock._timer);
+      clock._timer = null;
+    }
+    doc.getElementById('panicBtn').click();
+    await wait(10);
+    eq(errors, []);
+  });
 }

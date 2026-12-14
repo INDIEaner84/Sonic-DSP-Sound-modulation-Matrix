@@ -90,6 +90,111 @@ export class Clip {
     this._take = null;
   }
 
+  /* ------------------------------------------------------------ Bearbeiten */
+
+  /** Take, zu dem ein Event gehört (oder null). */
+  takeOf(ev) {
+    for (const take of this.takes) if (take.events.includes(ev)) return take;
+    return null;
+  }
+
+  /** Neues Event anlegen. Landet in einem eigenen Take („edit"), damit
+   *  „Undo letzter Take" weiterhin nur Aufnahmen betrifft. */
+  addNote({ note, tick, dur = 120, vel = 0.85 } = {}) {
+    if (!Number.isFinite(note) || !Number.isFinite(tick)) return null;
+    const take = { id: nextTakeId(), events: [], edited: true };
+    const ev = {
+      tick: Math.max(0, Math.round(tick)),
+      dur: Math.max(1, Math.round(dur)),
+      note: Math.max(0, Math.min(127, Math.round(note))),
+      vel: Math.max(0.01, Math.min(1, Number(vel) || 0.85)),
+      take: take.id,
+    };
+    take.events.push(ev);
+    this.takes.push(take);
+    return ev;
+  }
+
+  /** Event entfernen (und leere Takes aufräumen). */
+  removeNote(ev) {
+    const take = this.takeOf(ev);
+    if (!take) return false;
+    const i = take.events.indexOf(ev);
+    take.events.splice(i, 1);
+    if (!take.events.length) this.takes = this.takes.filter((t) => t !== take);
+    if (this._take === take) this._take = take.events.length ? take : null;
+    for (const [n, open] of [...this._open]) if (open === ev) this._open.delete(n);
+    return true;
+  }
+
+  /** Event verschieben (Tick), optional begrenzen. */
+  moveNote(ev, tick) {
+    if (!this.takeOf(ev) || !Number.isFinite(tick)) return false;
+    ev.tick = Math.max(0, Math.round(tick));
+    return true;
+  }
+
+  /** Event in der Länge ändern (Dauer ≥ 1 Tick). */
+  resizeNote(ev, dur) {
+    if (!this.takeOf(ev) || !Number.isFinite(dur)) return false;
+    ev.dur = Math.max(1, Math.round(dur));
+    return true;
+  }
+
+  /** Velocity ändern (0.01 … 1). */
+  setVelocity(ev, vel) {
+    if (!this.takeOf(ev) || !Number.isFinite(vel)) return false;
+    ev.vel = Math.max(0.01, Math.min(1, vel));
+    return true;
+  }
+
+  /** Gleiche Noten am selben Tick zusammenfassen (Fehlklicks im Editor). */
+  dedupe() {
+    let removed = 0;
+    for (const take of [...this.takes]) {
+      const seen = new Set();
+      for (const ev of [...take.events]) {
+        const key = `${ev.tick}:${ev.note}`;
+        if (seen.has(key)) {
+          const i = take.events.indexOf(ev);
+          if (i >= 0) take.events.splice(i, 1);
+          removed += 1;
+        } else {
+          seen.add(key);
+        }
+      }
+      if (!take.events.length) this.takes = this.takes.filter((t) => t !== take);
+    }
+    return removed;
+  }
+
+  /** Alle Noten auf ein Raster rasten (0 = nur begrenzen). Liefert die Anzahl
+   *  geänderter Events. */
+  quantize(step, loopTicks = 0) {
+    let changed = 0;
+    for (const take of this.takes) {
+      for (const ev of take.events) {
+        if (step > 0) {
+          let q = Math.round(ev.tick / step) * step;
+          if (loopTicks > 0) {
+            q %= loopTicks;
+            if (q < 0) q += loopTicks;
+          }
+          if (q !== ev.tick) {
+            ev.tick = q;
+            changed += 1;
+          }
+          const snappedDur = Math.max(step, Math.round(ev.dur / step) * step);
+          if (snappedDur !== ev.dur) {
+            ev.dur = snappedDur;
+            changed += 1;
+          }
+        }
+      }
+    }
+    return changed;
+  }
+
   /** Import: Events als ein Take übernehmen. */
   addEvents(events) {
     if (!events || !events.length) return null;

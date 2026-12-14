@@ -1044,17 +1044,18 @@ export class Engine {
     }
   }
 
-  /** Metronom-Klick (kurz, synthetisch – kein Sample nötig). */
-  click(when, accent = false) {
+  /** Metronom-Klick (kurz, synthetisch – kein Sample nötig). `accent` = Taktanfang,
+   *  `strong` = erster Schlag des Loops (noch etwas höher und lauter). */
+  click(when, accent = false, strong = false) {
     if (!this.ctx) return;
     const ctx = this.ctx;
     const t = Math.max(when, ctx.currentTime);
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'square';
-    osc.frequency.setValueAtTime(accent ? 1860 : 1240, t);
+    osc.frequency.setValueAtTime(strong ? 2280 : accent ? 1860 : 1240, t);
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.linearRampToValueAtTime(accent ? 0.32 : 0.17, t + 0.002);
+    gain.gain.linearRampToValueAtTime(strong ? 0.38 : accent ? 0.32 : 0.17, t + 0.002);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
     osc.connect(gain);
     gain.connect(this.metroGain);

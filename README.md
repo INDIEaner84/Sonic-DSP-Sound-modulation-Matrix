@@ -159,6 +159,69 @@ Pads lassen sich mit der Maus, der Rechner-Tastatur und über MIDI spielen; im A
 landen Pad-Schläge als Noten im Loop der aktiven Spur. Ist die aktive Spur eine Drum-Spur,
 spielt die Rechner-Tastatur (`A S D F …`) direkt die Pads statt Tonhöhen.
 
+### Noten-Editor (Piano-Roll)
+
+Über der Modulationsmatrix sitzt ein Editor für den Clip der **aktiven Spur** und
+der **aktiven Szene**:
+
+| Aktion | Wirkung |
+| --- | --- |
+| leerer Platz + Ziehen | neue Note (Länge aus der Ziehweite, Raster = Quantize) |
+| Note greifen (Mitte) | verschieben: horizontal = Zeit, vertikal = Tonhöhe |
+| Note rechte Kante | verlängern / verkürzen |
+| Rechtsklick auf Note | löschen |
+| Mausrad über dem Editor | Velocity der ausgewählten Note (Leiste rechts) |
+| `Entf` / `Rücktaste` | ausgewählte Note löschen |
+| **Quantize** | alle Noten der aktiven Spur auf das Quantize-Raster rasten |
+| Doppelklick auf den Hinweistext | doppelte Noten (gleicher Tick + Ton) entfernen |
+
+Während der Wiedergabe pausiert der Editor den Transport — man hört, was man
+ändert, und die Änderung landet nicht mitten in der laufenden Runde. Jede
+Editor-Aktion ist rückgängig machbar.
+
+### Undo/Redo und Sicherung
+
+| Element | Wirkung |
+| --- | --- |
+| **↶** / `Strg/Cmd+Z` | letzte Änderung zurücknehmen (Noten, Spuren, Szenen, Preset, Matrix, Transport, Knobs) |
+| **↷** / `Strg/Cmd+Shift+Z` | letzte Änderung wiederholen |
+| **Sicherung** | stellt den letzten erfolgreichen Autosave-Stand wieder her („Notausgang") |
+
+Die Historie hält bis zu 60 Schritte; eine zusammenhängende Knob- oder
+Matrix-Bewegung zählt als ein Schritt (350 ms-Fenster). Der Tooltip der Pfeile
+nennt die Aktion („Rückgängig: Note verschieben").
+
+### Arp, Skala und Akkordgriff
+
+| Element | Wirkung |
+| --- | --- |
+| **ARP** | gehaltene Noten laufen im gewählten Raster (schließt die Wiedergabe der Tasten ein) |
+| **MODE** | AUF · AB · AUF/AB · ZUFALL · ANSCHLAG (Reihenfolge des Greifens) |
+| **RATE** | 1/8 · 1/16 · 1/32 (Ticks: 240 · 120 · 60) |
+| **OCT** | 1–3 Oktaven nach oben |
+| **GATE** | wie lange jede Arp-Note klingt (10–100 % des Rasters) |
+| **AKKORD** | Arp-Zusatz: aus jeder gehaltenen Note wird ein Akkord (MAJ/MIN/MAJ7/MIN7/SUS4/PWR) |
+| **SKALA / GRUND** | rastet gespielte Tasten auf die Tonleiter (DUR/MOL/PENTA/DOR/BLUES, Grundton C–B) |
+| **GRIFF** | aus einer Taste wird ein Akkord (auch ohne Arp) |
+
+Arp, Skala und Griff liegen im Projekt (Schema v7: `project.arp`, `project.play`)
+und damit im JSON und im Autosave.
+
+### MIDI-Ausgang und Offline-Betrieb
+
+| Element | Wirkung |
+| --- | --- |
+| **MIDI OUT** (Panel „MIDI In") | Ausgangsport wählen (erscheint nach „Verbinden") |
+| **CLOCK** | sendet MIDI-Clock (24 Impulse/Schlag) und Start/Stop an den Ausgang |
+| Noten | gespielte Noten (inkl. Arp/Akkord) gehen zusätzlich als Note-On/Off hinaus |
+
+Die Seite ist als **PWA** anmeldbar: `manifest.webmanifest`, Service Worker
+(`sw.js`) und Icons unter `assets/icons/` — alles lokal, keine Fremdassets. Nach
+dem ersten Laden läuft die App auch ohne Netz (Cache-first für die Shell; ein
+vom Nutzer geladenes `.sf2` wird nicht abgefangen). Über `http://`/`https://`
+oder `localhost` funktioniert der Service Worker; über `file://` wird er
+übersprungen und die App bleibt vollständig nutzbar.
+
 ### Status-Panel (Browser-Abnahme)
 
 Zeigt live: Audio-Zustand und Samplerate, Projekt (Schema-Version, Spuren, Noten), MIDI
@@ -269,6 +332,8 @@ komplette UI-Fluss (Spur anlegen, umbenennen, aufnehmen, exportieren, importiere
 | E7 | Spur-Insert (Drive) und Status-Panel | fertig |
 | E8 | Song-Modus: Szenen, Kette, MIDI-Export der Kette (Schema v5) | fertig (Browser-Abnahme des Durchlaufs offen) |
 | E9 | Sample-Instrumente aus eigener `.sf2`-Datei | fertig: Parser, Sample-Stimme, Schema v6, UI — Browser-Abnahme mit echter Datei offen |
+| E10 | Noten-Editor, Undo/Redo, Sicherung, Metronom-Akzent (Schema v7) | fertig: Editor + Historie getestet, Browser-Abnahme offen |
+| E11 | Arpeggiator, Skalen/Akkordgriff, MIDI-Ausgang, Offline/PWA | fertig: Logik getestet, Hardware-/Browser-Abnahme offen |
 
 Details und Begründungen: `docs/KOMPONIEREN-KONZEPT.md`, offene Punkte und
 Entscheidungen: `docs/PROBLEME-UND-ENTSCHEIDUNGEN.md`, Lizenz- und Verkaufsfragen:

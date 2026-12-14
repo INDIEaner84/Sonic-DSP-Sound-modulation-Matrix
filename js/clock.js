@@ -13,6 +13,7 @@ import {
   allClipsOf,
   sceneIdAtLoop,
   playOrder,
+  QUANTIZE_STEPS,
   PPQ,
   BEATS_PER_BAR,
   LIMITS,
@@ -36,6 +37,8 @@ export class Clock {
     this._timer = null;
     this._live = new Map(); // `${trackId}:${note}` -> [voices]
     this._listeners = [];
+    /* Wird von der UI gesetzt: onClick(accent, strong) für die Metronom-LED. */
+    this.onClick = null;
   }
 
   /* -------------------------------------------------------------- Zeitbasis */
@@ -298,7 +301,11 @@ export class Clock {
     for (let b = Math.max(0, first); b <= last; b++) {
       const when = this.loopStart + b * beat;
       if (when < from - 1e-6) continue;
-      this.engine.click(when, b % BEATS_PER_BAR === 0);
+      /* Akzent = jeder Taktanfang; der erste Schlag jedes Loops ist der stärkste. */
+      const accent = b % BEATS_PER_BAR === 0;
+      const strong = b % (this.bars * BEATS_PER_BAR) === 0;
+      this.engine.click(when, accent, strong);
+      if (this.onClick) this.onClick(accent, strong);
     }
   }
 
@@ -447,5 +454,54 @@ export class Clock {
     const clip = track ? activeClipOf(this.project, track) : null;
     if (clip) clip.clear();
     this.emit();
+  }
+
+  /**
+   * Führt eine Editor-Aktion auf dem Clip der aktiven Spur aus.
+   * @param {{type: 'add'|'remove'|'move'|'resize'|'velocity'|'quantize', note?:number, tick?:number, dur?:number, vel?:number, event?:object, step?:number}} action
+   */
+  act(action) {
+    const track = this.activeTrack;
+    const clip = track ? activeClipOf(this.project, track) : null;
+    if (!clip || !action) return false;
+    const loop = this.loopTicks;
+    let result = false;
+    switch (action.type) {
+      case 'add': {
+        const ev = clip.addNote({
+          note: action.note,
+          tick: Math.min(loop - 1, Math.max(0, action.tick)),
+          dur: Math.max(1, Math.min(loop, action.dur)),
+          vel: action.vel != null ? action.vel : 0.85,
+        });
+        result = !!ev;
+        break;
+      }
+      case 'remove':
+        result = clip.removeNote(action.event);
+        break;
+      case 'move':
+        result = clip.moveNote(action.event, Math.min(loop - 1, Math.max(0, action.tick)));
+        break;
+      case 'resize':
+        result = clip.resizeNote(action.event, Math.max(1, Math.min(loop, action.dur)));
+        break;
+      case 'velocity':
+        result = clip.setVelocity(action.event, action.vel);
+        break;
+      case 'dedupe':
+        result = clip.dedupe() > 0;
+        break;
+      case 'quantize': {
+        const step = action.step != null ? action.step : this.quantizeStep || QUANTIZE_STEPS[2];
+        clip.quantize(step, loop);
+        result = true;
+        break;
+      }
+      default:
+        break;
+    }
+    this.emit();
+    return result;
   }
 }

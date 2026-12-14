@@ -27,6 +27,7 @@ import {
   createTrack,
   activeTrackOf,
   deserialize,
+  validateProject,
   serialize,
   saveLocal,
   loadLocal,
@@ -53,6 +54,10 @@ import { encodeProject, decodeToProject, defaultImportPatches } from './midi-io.
 import { mixSeconds, canRecord, recordOutput, blobToWav } from './recorder.js';
 import { createMidiRouter, openMidiAccess, describeMessage } from './midi-input.js';
 import { createSampleBank } from './sampler.js';
+import { createHistory } from './history.js';
+import { arpSequence, chordNotes, snapToScale, SCALES, CHORDS } from './arp.js';
+import { createMidiOutput } from './midi-out.js';
+import { registerServiceWorker } from './pwa.js';
 
 /* Vom Nutzer geladene SF2-Bank (nur im Speicher, kein Asset im Projekt). */
 let sampleBank = null;
@@ -65,6 +70,7 @@ import {
   createSlider,
   createTrackList,
   createPads,
+  createNoteEditor,
   Scope,
   LfoPreview,
   ClipStrip,
@@ -86,6 +92,164 @@ const engine = new Engine();
 engine.setProject(project);
 const clock = new Clock(engine, project);
 
+/* Spielhilfen / MIDI-Ausgang (Einstellungen liegen im Projekt, Zustand hier). */
+const midiOut = createMidiOutput({ getPorts: () => midiOutputs(), channel: 0 });
+const arpHeld = new Set(); // gedrückte Noten in Anschlagsreihenfolge
+const playHeld = new Map(); // gedrückte Taste -> gespielte Noten (Akkord/Skala)
+let arpTimer = null;
+let arpPattern = null; // vorberechnete Folge über einen ganzen Loop
+let arpPatternKey = '';
+let arpOrigin = 0; // AudioContext-Zeit des Musters 0
+let arpIndex = 0;
+let arpLoop = 0;
+
+function midiOutputs() {
+  try {
+    const ae = typeof midiAccess !== 'undefined' && midiAccess ? midiAccess : null;
+    if (!ae || !ae.outputs) return [];
+    return [...ae.outputs.values()];
+  } catch (err) {
+    return [];
+  }
+}
+
+/** Notenpool für den Arp: gehaltene Noten, optional zu Akkorden erweitert. */
+function arpPool() {
+  const arp = project.arp || {};
+  const held = [...arpHeld];
+  if (!arp.chord) return held;
+  const out = [];
+  for (const n of held) {
+    for (const c of chordNotes(n, { type: arp.chord })) if (!out.includes(c)) out.push(c);
+  }
+  return out;
+}
+
+function arpBuildPattern() {
+  const arp = project.arp || {};
+  const pool = arpPool();
+  const key = JSON.stringify([pool, arp.mode, arp.rate, arp.gate, arp.octaves, clock.loopTicks]);
+  if (key === arpPatternKey && arpPattern) return arpPattern;
+  arpPatternKey = key;
+  arpPattern = pool.length ? arpSequence({ held: pool, from: 0, to: clock.loopTicks, arp }) : [];
+  if (arpIndex >= arpPattern.length) arpIndex = 0;
+  return arpPattern;
+}
+
+/**
+ * Aus einer gedrückten Taste werden die tatsächlich gespielten Noten:
+ * Skala rastet die Tonhöhe, Akkord fächert sie auf (wenn kein Arp läuft).
+ */
+function notesForPress(note) {
+  const play = project.play || {};
+  let base = note;
+  if (play.scale) base = snapToScale(base, { root: play.scaleRoot || 0, scale: play.scale });
+  if (play.chord) return chordNotes(base, { type: play.chord });
+  return [base];
+}
+
+/** Note ist gedrückt: Arp sammelt sie, sonst direkter Klang. */
+function playNoteOn(note, velocity = 0.85) {
+  const arp = project.arp || {};
+  if (!arp.enabled) {
+    const notes = notesForPress(note);
+    playHeld.set(note, notes);
+    for (const n of notes) {
+      clock.noteOn(n, velocity);
+      midiOut.noteOn(n, velocity);
+    }
+    return;
+  }
+  if (arpHeld.size >= 16) return;
+  arpHeld.add(note);
+  arpBuildPattern();
+  ensureArpTimer();
+}
+
+function playNoteOff(note) {
+  const arp = project.arp || {};
+  if (!arp.enabled) {
+    const notes = playHeld.get(note) || [note];
+    playHeld.delete(note);
+    for (const n of notes) {
+      clock.noteOff(n);
+      midiOut.noteOff(n);
+    }
+    return;
+  }
+  arpHeld.delete(note);
+  arpBuildPattern();
+  if (!arpHeld.size && arpTimer) {
+    clearInterval(arpTimer);
+    arpTimer = null;
+  }
+}
+
+function stopArp() {
+  if (arpTimer) {
+    clearInterval(arpTimer);
+    arpTimer = null;
+  }
+  arpHeld.clear();
+  playHeld.clear();
+  arpPattern = null;
+  arpPatternKey = '';
+  arpIndex = 0;
+  arpLoop = 0;
+}
+
+/** Spielt das Muster auf echten Audio-Zeiten (setInterval nur als Taktgeber). */
+function ensureArpTimer() {
+  if (arpTimer) return;
+  if (!engine.ctx) return;
+  const now = engine.ctx.currentTime;
+  arpOrigin = now + 0.03;
+  arpIndex = 0;
+  arpLoop = 0;
+  arpTimer = setInterval(arpPump, 50);
+}
+
+function arpPump() {
+  const ctx = engine.ctx;
+  const arp = project.arp || {};
+  if (!ctx || !arp.enabled || !arpHeld.size) {
+    stopArp();
+    return;
+  }
+  const pattern = arpBuildPattern();
+  if (!pattern.length) return;
+  const now = ctx.currentTime;
+  const tickSec = clock.secPerTick;
+  const loopDur = clock.loopDur;
+  const track = activeTrack();
+  let guard = 0;
+  while (guard++ < 16) {
+    const step = pattern[arpIndex % pattern.length];
+    const when = arpOrigin + arpLoop * loopDur + step.tick * tickSec;
+    if (when > now + 0.12) break;
+    if (track) {
+      const dur = Math.max(0.03, step.dur * tickSec);
+      const voice = engine.noteOn(track.id, step.note, step.vel, when);
+      if (voice) engine.scheduleRelease(voice, when + dur);
+      midiOut.noteOn(step.note, step.vel);
+      const offAt = when + dur;
+      const noteNum = step.note;
+      setTimeout(
+        () => {
+          try {
+            midiOut.noteOff(noteNum);
+          } catch (err) {
+            /* egal */
+          }
+        },
+        Math.max(0, (offAt - now) * 1000)
+      );
+    }
+    arpIndex += 1;
+    if (arpIndex % pattern.length === 0) arpLoop += 1;
+  }
+}
+
 const knobs = [];
 const segs = [];
 
@@ -94,6 +258,77 @@ const getPatch = () => {
   const t = activeTrack();
   return t ? t.patch : DEFAULT_PATCH;
 };
+
+/* --------------------------------------------------- Undo/Redo & Sicherung */
+/*
+ * Die Historie sichert JSON-Schnappschüsse des Projekts. Jede Aktion merkt
+ * ihren Zustand VOR der Änderung; `histUndo` schreibt ihn zurück.
+ * Zusätzlich liegt nach jedem Autosave eine Kopie als „Sicherung" bereit.
+ */
+
+const history = createHistory({ limit: 60, coalesceMs: 350 });
+let safeSnapshot = null;
+
+function snapshotProject() {
+  try {
+    return serialize(project);
+  } catch (err) {
+    return null;
+  }
+}
+
+/** Zustand vor einer Änderung merken (label = deutscher Kurztext). */
+function capture(label) {
+  const snap = snapshotProject();
+  if (snap) history.push(label, snap, Date.now());
+  renderHistoryButtons();
+}
+
+function renderHistoryButtons() {
+  const u = document.getElementById('histUndoBtn');
+  const r = document.getElementById('histRedoBtn');
+  const s = document.getElementById('safeBtn');
+  if (u) {
+    u.disabled = !history.canUndo;
+    u.title = history.canUndo ? `Rückgängig: ${history.undoLabel} (Strg/Cmd+Z)` : 'Rückgängig (nichts zu tun)';
+  }
+  if (r) {
+    r.disabled = !history.canRedo;
+    r.title = history.canRedo ? `Wiederholen: ${history.redoLabel}` : 'Wiederholen (nichts zu tun)';
+  }
+  if (s) s.disabled = !safeSnapshot;
+}
+
+function restoreSnapshot(snap) {
+  const result = validateProject(snap);
+  if (!result.ok) {
+    toast('Sicherung nicht lesbar: ' + (result.errors[0] || 'unbekannt'), 'warn');
+    return false;
+  }
+  replaceProject(result.project);
+  return true;
+}
+
+function applyHistoryResult(entry, direction) {
+  const ok = restoreSnapshot(entry.snapshot);
+  if (ok) toast(`${direction}: ${entry.label}`, 'info');
+  renderHistoryButtons();
+  return ok;
+}
+
+function histUndo() {
+  const current = snapshotProject();
+  const entry = history.undo(current);
+  if (!entry) return false;
+  return applyHistoryResult(entry, 'Rückgängig');
+}
+
+function histRedo() {
+  const current = snapshotProject();
+  const entry = history.redo(current);
+  if (!entry) return false;
+  return applyHistoryResult(entry, 'Wiederholen');
+}
 
 /* ------------------------------------------------------------------- Toasts */
 
@@ -124,6 +359,13 @@ function saveNow() {
   if (result.ok) {
     lastSaveAt = result.at;
     setSaveState(`gespeichert ${lastSaveAt.toLocaleTimeString('de-DE')}`, 'ok');
+    /* Sicherungsstand: der letzte erfolgreiche Autosave („Sicherung" holt ihn zurück). */
+    try {
+      safeSnapshot = snapshotProject();
+      renderHistoryButtons();
+    } catch (err) {
+      /* egal */
+    }
   } else {
     setSaveState(result.error || 'nicht gespeichert', 'err');
   }
@@ -152,7 +394,9 @@ function addKnob(slot, path, opts = {}) {
       if (patch) setIn(patch, path, v);
       if (opts.after) opts.after(v);
       scheduleSave();
+      renderHistoryButtons();
     },
+    onBefore: () => capture(opts.histLabel || `Parameter ${path}`),
   });
   knobs.push({ path, knob });
   return knob;
@@ -275,11 +519,180 @@ if (masterKnob) masterKnob.el.classList.add('master-knob');
 
 const matrix = createMatrix(document.getElementById('matrix'), {
   getPatch,
+  beforeChange: () => capture('Matrix ändern'),
   onChange: () => {
     matrix.refresh();
     scheduleSave();
+    renderHistoryButtons();
   },
 });
+
+/* ------------------------------------------------------------- Arp & Spiel */
+
+const arpEnabledEl = document.getElementById('arpEnabled');
+const arpModeEl = document.getElementById('arpMode');
+const arpRateEl = document.getElementById('arpRate');
+const arpOctavesEl = document.getElementById('arpOctaves');
+const arpGateEl = document.getElementById('arpGate');
+const arpChordEl = document.getElementById('arpChord');
+const playScaleEl = document.getElementById('playScale');
+const playScaleRootEl = document.getElementById('playScaleRoot');
+const playChordEl = document.getElementById('playChord');
+
+function syncArpUi() {
+  const arp = project.arp || {};
+  if (arpEnabledEl) arpEnabledEl.checked = !!arp.enabled;
+  if (arpModeEl) arpModeEl.value = arp.mode || 'up';
+  if (arpRateEl) arpRateEl.value = arp.rate || '1/16';
+  if (arpOctavesEl) arpOctavesEl.value = String(arp.octaves || 1);
+  if (arpGateEl) arpGateEl.value = String(arp.gate != null ? arp.gate : 0.6);
+  if (arpChordEl) arpChordEl.value = arp.chord || '';
+  const play = project.play || {};
+  if (playScaleEl) playScaleEl.value = play.scale || '';
+  if (playScaleRootEl) playScaleRootEl.value = String(play.scaleRoot || 0);
+  if (playChordEl) playChordEl.value = play.chord || '';
+  const tag = document.getElementById('arpTag');
+  if (tag) {
+    const parts = [];
+    if (arp.enabled) parts.push('ARP');
+    if (arp.chord) parts.push('AKK');
+    if (play.scale) parts.push('SKALA');
+    if (play.chord) parts.push('GRIFF');
+    tag.textContent = parts.length ? parts.join(' · ') : 'AUS';
+  }
+}
+
+function setArpField(key, value) {
+  capture('Arp-Einstellung');
+  project.arp[key] = value;
+  arpPatternKey = '';
+  arpBuildPattern();
+  syncArpUi();
+  scheduleSave();
+}
+
+function setPlayField(key, value) {
+  capture('Spielhilfe');
+  project.play[key] = value;
+  syncArpUi();
+  scheduleSave();
+}
+
+if (arpEnabledEl) {
+  arpEnabledEl.addEventListener('change', () => {
+    setArpField('enabled', arpEnabledEl.checked);
+    if (!arpEnabledEl.checked) stopArp();
+  });
+}
+if (arpModeEl) arpModeEl.addEventListener('change', () => setArpField('mode', arpModeEl.value));
+if (arpRateEl) arpRateEl.addEventListener('change', () => setArpField('rate', arpRateEl.value));
+if (arpOctavesEl) arpOctavesEl.addEventListener('change', () => setArpField('octaves', Number(arpOctavesEl.value)));
+if (arpGateEl) arpGateEl.addEventListener('change', () => setArpField('gate', Number(arpGateEl.value)));
+if (arpChordEl) arpChordEl.addEventListener('change', () => setArpField('chord', arpChordEl.value));
+if (playScaleEl) playScaleEl.addEventListener('change', () => setPlayField('scale', playScaleEl.value));
+if (playScaleRootEl) playScaleRootEl.addEventListener('change', () => setPlayField('scaleRoot', Number(playScaleRootEl.value)));
+if (playChordEl) playChordEl.addEventListener('change', () => setPlayField('chord', playChordEl.value));
+syncArpUi();
+
+/* ------------------------------------------------------------ Noten-Editor */
+
+const editorHost = document.getElementById('noteEditor');
+let editor = null;
+
+if (editorHost) {
+  editor = createNoteEditor(editorHost, {
+    getClip: () => {
+      const t = activeTrack();
+      return t ? activeClipOf(project, t) : null;
+    },
+    getLoopTicks: () => clock.loopTicks,
+    getStep: () => clock.quantizeStep || 120,
+    onEdit: (action) => {
+      /* Zustand VOR der Änderung sichern, dann die Clock-Aktion ausführen. */
+      capture(editorLabel(action));
+      /* Während der Wiedergabe pausiert der Editor den Transport, damit man
+         hört, was man ändert — danach läuft er nicht von allein weiter. */
+      const wasRunning = clock.running;
+      if (wasRunning) {
+        clock.stop();
+        syncTransportUI();
+      }
+      clock.act(action);
+      updateEditorTag();
+      trackList.build();
+      syncTransportUI();
+      scheduleSave();
+      if (action.type === 'add' || action.type === 'move' || action.type === 'resize' || action.type === 'velocity') {
+        editor.refresh();
+      }
+    },
+  });
+  editor.refresh();
+  updateEditorTag();
+  const neInfo = editor.el.querySelector('.ne-info');
+  if (neInfo) {
+    neInfo.title = 'Doppelklick: doppelte Noten am selben Tick entfernen';
+    neInfo.addEventListener('dblclick', () => {
+      capture('Doppelte Noten entfernen');
+      clock.act({ type: 'dedupe' });
+      editor.refresh();
+      updateEditorTag();
+      trackList.build();
+      scheduleSave();
+      toast('Doppelte Noten entfernt', 'info');
+    });
+  }
+}
+
+function editorLabel(action) {
+  switch (action.type) {
+    case 'add':
+      return 'Note zeichnen';
+    case 'remove':
+      return 'Note löschen';
+    case 'move':
+      return 'Note verschieben';
+    case 'resize':
+      return 'Notenlänge ändern';
+    case 'velocity':
+      return 'Velocity ändern';
+    case 'quantize':
+      return 'Noten quantisieren';
+    case 'dedupe':
+      return 'Doppelte Noten entfernen';
+    default:
+      return 'Noten bearbeiten';
+  }
+}
+
+function updateEditorTag() {
+  const tag = document.getElementById('editorTag');
+  if (!tag) return;
+  const t = activeTrack();
+  const clip = t ? activeClipOf(project, t) : null;
+  const n = clip ? clip.count : 0;
+  tag.textContent = n ? `${n} ${n === 1 ? 'NOTE' : 'NOTEN'}` : 'LEER';
+}
+
+const quantizeNotesBtn = document.getElementById('quantizeNotesBtn');
+if (quantizeNotesBtn) {
+  quantizeNotesBtn.addEventListener('click', () => {
+    const t = activeTrack();
+    const clip = t ? activeClipOf(project, t) : null;
+    if (!clip || !clip.count) {
+      toast('Keine Noten zum Quantisieren', 'info');
+      return;
+    }
+    capture('Noten quantisieren');
+    clock.act({ type: 'quantize' });
+    if (editor) editor.refresh();
+    updateEditorTag();
+    trackList.build();
+    scheduleSave();
+    const step = clock.quantizeStep;
+    toast(step ? `Noten auf ${step === 60 ? '1/32' : step === 120 ? '1/16' : '1/8'} gerastet` : 'Noten begrenzt (Quantize aus)', 'ok');
+  });
+}
 
 /* ---------------------------------------------------------------- Keyboard */
 
@@ -292,9 +705,9 @@ const keyboard = createKeyboard(keysEl, {
   octaves: 2,
   onNoteOn: async (note, velocity) => {
     await ensureAudio();
-    clock.noteOn(note, velocity);
+    playNoteOn(note, velocity);
   },
-  onNoteOff: (note) => clock.noteOff(note),
+  onNoteOff: (note) => playNoteOff(note),
 });
 
 function updateOctaveLabel() {
@@ -338,6 +751,12 @@ const pressedKeys = new Map();
 document.addEventListener('keydown', (e) => {
   const tag = (e.target && e.target.tagName) || '';
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+    e.preventDefault();
+    if (e.shiftKey) histRedo();
+    else histUndo();
+    return;
+  }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
 
   if (e.code === 'Space') {
@@ -374,7 +793,7 @@ document.addEventListener('keydown', (e) => {
       : baseNote + KEYMAP[k];
   pressedKeys.set(k, note);
   keyboard.pressExternal(note);
-  ensureAudio().then(() => clock.noteOn(note, 0.82));
+  ensureAudio().then(() => playNoteOn(note, 0.82));
 });
 
 document.addEventListener('keyup', (e) => {
@@ -383,7 +802,7 @@ document.addEventListener('keyup', (e) => {
   const note = pressedKeys.get(k);
   pressedKeys.delete(k);
   keyboard.releaseExternal(note);
-  clock.noteOff(note);
+  playNoteOff(note);
 });
 
 window.addEventListener('blur', () => {
@@ -484,6 +903,7 @@ const trackList = createTrackList(document.getElementById('tracks'), {
   onRename: (id, name) => {
     const t = project.tracks.find((x) => x.id === id);
     if (!t) return;
+    capture('Spur umbenennen');
     t.name = name;
     trackList.build();
     scheduleSave();
@@ -602,6 +1022,7 @@ function addTrack() {
     toast(`Maximal ${LIMITS.maxTracks} Spuren`, 'warn');
     return;
   }
+  capture('Spur anlegen');
   clock.panic();
   const track = createTrack({ name: `Track ${project.tracks.length + 1}`, patchName: 'Init Lead' });
   project.tracks.push(track);
@@ -621,6 +1042,7 @@ function deleteTrack(id) {
   }
   const index = project.tracks.findIndex((t) => t.id === id);
   if (index < 0) return;
+  capture('Spur löschen');
   clock.panic();
   const [removed] = project.tracks.splice(index, 1);
   if (project.activeTrackId === id) {
@@ -699,6 +1121,8 @@ function replaceProject(next) {
   trackList.build();
   syncTransportUI();
   projectNameInput.value = project.name;
+  if (typeof editor !== 'undefined' && editor) editor.refresh();
+  renderHistoryButtons();
   scheduleSave();
 }
 
@@ -778,6 +1202,7 @@ if (addSceneBtn) {
       toast(`Maximal ${LIMITS.maxScenes} Szenen`, 'warn');
       return;
     }
+    capture('Szene anlegen');
     const used = new Set(project.scenes.map((scene) => scene.name));
     const name = SCENE_NAMES.find((n) => !used.has(n)) || `S${project.scenes.length + 1}`;
     const scene = createScene(name);
@@ -802,6 +1227,7 @@ if (delSceneBtn) {
     const idx = project.scenes.findIndex((scene) => scene.id === project.activeSceneId);
     if (idx < 0) return;
     if (!window.confirm('Aktive Szene mit ihrem Inhalt löschen?')) return;
+    capture('Szene löschen');
     const [removed] = project.scenes.splice(idx, 1);
     for (const track of project.tracks) {
       if (track.clips) delete track.clips[removed.id];
@@ -820,6 +1246,7 @@ if (delSceneBtn) {
 
 if (songEnabledEl) {
   songEnabledEl.addEventListener('change', () => {
+    capture('Song-Modus');
     clock.setSong(songEnabledEl.checked);
     scheduleSave();
     toast(songEnabledEl.checked ? 'Song-Modus: Kette läuft' : 'Loop-Modus: aktive Szene', 'info');
@@ -834,6 +1261,7 @@ if (songChainEl) {
       songChainEl.value = chainText();
       return;
     }
+    capture('Song-Kette');
     clock.setChain(parsed.ids);
     songChainEl.value = chainText();
     scheduleSave();
@@ -846,7 +1274,7 @@ const pads = createPads(document.getElementById('pads'), {
   onTrigger: (note) => {
     ensureAudio().then(() => {
       if (!engine.ctx) return;
-      clock.noteOn(note, 0.92);
+      playNoteOn(note, 0.92);
       /* Pads sind Ein-Schuss: kurze Notendauer, damit die Aufnahme sauber bleibt. */
       setTimeout(() => clock.noteOff(note), 160);
     });
@@ -1011,11 +1439,11 @@ const midiRouter = createMidiRouter({
   onNoteOn: (note, velocity) => {
     ensureAudio().then(() => {
       if (!engine.ctx) return;
-      clock.noteOn(note, velocity);
+      playNoteOn(note, velocity);
       if (pads) pads.flash(note);
     });
   },
-  onNoteOff: (note) => clock.noteOff(note),
+  onNoteOff: (note) => playNoteOff(note),
   onControl: (target, amount, info) => handleMidiControl(target, amount, info),
 });
 
@@ -1215,6 +1643,7 @@ if (midiConnectBtn) {
     midiAccess = result;
     const devices = result.devices();
     renderMidiDevices(devices);
+    renderMidiOutPorts();
     setMidiStatus(devices.length ? `${devices.length} In` : 'bereit', 'ok');
     if (midiLearnBtn) midiLearnBtn.disabled = false;
     midiConnectBtn.disabled = true;
@@ -1223,6 +1652,60 @@ if (midiConnectBtn) {
 }
 
 renderMidiBinds();
+
+/* --------------------------------------------------------------- MIDI-Ausgang */
+
+const midiOutPortEl = document.getElementById('midiOutPort');
+const midiOutClockEl = document.getElementById('midiOutClock');
+let midiClockTimer = null;
+
+function renderMidiOutPorts() {
+  if (!midiOutPortEl) return;
+  const ports = midiOut.list();
+  const current = midiOut.port ? midiOut.port.id : '';
+  midiOutPortEl.innerHTML = '';
+  const none = document.createElement('option');
+  none.value = '';
+  none.textContent = ports.length ? '— kein Gerät —' : '— kein Ausgang —';
+  midiOutPortEl.appendChild(none);
+  for (const port of ports) {
+    const option = document.createElement('option');
+    option.value = port.id;
+    option.textContent = port.name;
+    midiOutPortEl.appendChild(option);
+  }
+  midiOutPortEl.value = current;
+  midiOutPortEl.disabled = ports.length === 0;
+}
+
+if (midiOutPortEl) {
+  midiOutPortEl.addEventListener('change', () => {
+    const ok = midiOut.select(midiOutPortEl.value || null);
+    if (!ok && midiOutPortEl.value) toast('MIDI-Ausgang nicht verfügbar', 'warn');
+    else if (ok && midiOutPortEl.value) toast(`MIDI-Ausgang: ${midiOut.port.name}`, 'ok');
+    renderMidiOutPorts();
+  });
+}
+
+if (midiOutClockEl) {
+  midiOutClockEl.addEventListener('change', () => {
+    if (midiOutClockEl.checked) {
+      /* MIDI-Clock: 24 Impulse pro Schlag; läuft nur mit gewähltem Ausgang. */
+      if (!midiOut.port) {
+        toast('Erst MIDI-Ausgang wählen', 'warn');
+        midiOutClockEl.checked = false;
+        return;
+      }
+      midiOut.start();
+      const intervalMs = Math.max(5, (60 / project.bpm / 24) * 1000);
+      midiClockTimer = setInterval(() => midiOut.clock(), intervalMs);
+    } else if (midiClockTimer) {
+      clearInterval(midiClockTimer);
+      midiClockTimer = null;
+      midiOut.stop();
+    }
+  });
+}
 
 /* --------------------------------------------------------------- Mix-Mitschnitt */
 
@@ -1413,9 +1896,26 @@ clock.onChange(() => {
   scheduleSave();
 });
 
+function pulseMetroDot(strong) {
+  const dot = document.getElementById('metroDot');
+  if (!dot) return;
+  dot.classList.toggle('primary', !!strong);
+  dot.classList.remove('pulse');
+  /* Reflow erzwingen, damit die Animation neu startet. */
+  void dot.offsetWidth;
+  dot.classList.add('pulse');
+}
+
+/* Die Clock meldet jeden geplanten Klick (auch den Akzent) für die LED. */
+clock.onClick = (accent, strong) => pulseMetroDot(strong || accent);
+if (document.getElementById('metroDot')) {
+  document.getElementById('metroDot').classList.toggle('off', !project.metronome);
+}
+
 async function togglePlay() {
   await ensureAudio();
   if (!engine.ctx) return;
+  capture(clock.running ? 'Transport stoppen' : 'Transport starten');
   if (clock.running) clock.stop();
   else clock.start({ countIn: false });
   syncTransportUI();
@@ -1424,6 +1924,7 @@ async function togglePlay() {
 async function toggleRec() {
   await ensureAudio();
   if (!engine.ctx) return;
+  capture(clock.recording ? 'Aufnahme beenden' : 'Aufnahme starten');
   clock.toggleRecord();
   syncTransportUI();
 }
@@ -1431,13 +1932,27 @@ async function toggleRec() {
 playBtn.addEventListener('click', togglePlay);
 recBtn.addEventListener('click', toggleRec);
 
+const histUndoBtn = document.getElementById('histUndoBtn');
+const histRedoBtn = document.getElementById('histRedoBtn');
+const safeBtn = document.getElementById('safeBtn');
+if (histUndoBtn) histUndoBtn.addEventListener('click', () => histUndo());
+if (histRedoBtn) histRedoBtn.addEventListener('click', () => histRedo());
+if (safeBtn)
+  safeBtn.addEventListener('click', () => {
+    if (!safeSnapshot) return;
+    capture('Sicherung');
+    if (restoreSnapshot(safeSnapshot)) toast('Sicherungsstand wiederhergestellt', 'ok');
+  });
+
 undoBtn.addEventListener('click', () => {
+  capture('Letzten Take verwerfen');
   clock.undo();
   syncTransportUI();
   scheduleSave();
 });
 
 clearClipBtn.addEventListener('click', () => {
+  capture('Clip leeren');
   if (clock.recording) clock.endRecording();
   clock.clearClip();
   syncTransportUI();
@@ -1446,6 +1961,8 @@ clearClipBtn.addEventListener('click', () => {
 
 metroBtn.addEventListener('click', () => {
   clock.setMetronome(!clock.metronome);
+  const dot = document.getElementById('metroDot');
+  if (dot) dot.classList.toggle('off', !project.metronome);
   syncTransportUI();
   scheduleSave();
 });
@@ -1551,7 +2068,10 @@ function refreshUI() {
   updateOctaveLabel();
   refreshInstrumentUi();
   refreshSf2Ui();
+  if (typeof syncArpUi === 'function') syncArpUi();
   refreshSceneUi();
+  if (typeof editor !== 'undefined' && editor) editor.refresh();
+  if (typeof updateEditorTag === 'function') updateEditorTag();
   renderDiagnostics();
   projectNameInput.value = project.name;
 }
@@ -1561,6 +2081,7 @@ select.addEventListener('change', () => {
   const preset = PRESETS[index];
   const track = activeTrack();
   if (!preset || !track) return;
+  capture('Preset wechseln');
   clock.panic();
   track.patch = buildPatch(preset.patch);
   track.patchName = preset.name;
@@ -1574,6 +2095,7 @@ select.addEventListener('change', () => {
 /* ------------------------------------------------------------- Matrix-Aktionen */
 
 document.getElementById('clearBtn').addEventListener('click', () => {
+  capture('Matrix leeren');
   const patch = getPatch();
   if (patch) patch.matrix = {};
   matrix.refresh();
@@ -1581,6 +2103,7 @@ document.getElementById('clearBtn').addEventListener('click', () => {
 });
 
 document.getElementById('randBtn').addEventListener('click', () => {
+  capture('Matrix zufällig');
   const patch = getPatch();
   if (!patch) return;
   const rnd = mulberry32((Date.now() ^ (Math.random() * 1e9)) >>> 0);
@@ -1600,6 +2123,8 @@ document.getElementById('randBtn').addEventListener('click', () => {
 
 document.getElementById('panicBtn').addEventListener('click', () => {
   clock.panic();
+  stopArp();
+  midiOut.panic();
   pressedKeys.clear();
   keyboard.releaseAll();
 });
@@ -1660,6 +2185,11 @@ window.addEventListener('beforeunload', () => {
     saveTimer = null;
   }
   saveNow();
+});
+
+/* PWA: Service Worker für Offline-Betrieb anmelden (Fehler sind unkritisch). */
+registerServiceWorker().then((res) => {
+  if (res.ok) console.info('Sonic DSP: Offline-Betrieb aktiv (Service Worker)');
 });
 
 console.info('%cSONIC DSP', 'color:#ffb245;font-weight:700', '— Projekt, Spuren und MIDI bereit.');

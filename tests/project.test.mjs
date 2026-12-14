@@ -24,6 +24,12 @@ import {
   isNumericTarget,
   MIDI_TARGETS,
   INSTRUMENTS,
+  ARP_DEFAULTS,
+  PLAY_DEFAULTS,
+  ARP_MODES,
+  ARP_RATE_IDS,
+  ARP_CHORD_IDS,
+  SCALE_IDS,
   PPQ,
   createScene,
   ensureSceneClips,
@@ -599,4 +605,103 @@ test('SF2-Sample-Referenz wird gespeichert, geprüft und migriert', () => {
   eq(migrated.project.tracks[0].sample, { ...SAMPLE_DEFAULTS });
   eq(migrated.project.tracks[0].instrument, 'sf2', 'Instrument bleibt erhalten');
   eq(migrated.project.scenes.length, 1);
+});
+
+test('Arp- und Spiel-Felder: Defaults, Prüfung, Migration v6 → v7', () => {
+  const project = createProject({ name: 'Arp' });
+  eq(project.arp, { ...ARP_DEFAULTS });
+  eq(project.play, { ...PLAY_DEFAULTS });
+  eq(serialize(project).arp, { ...ARP_DEFAULTS });
+  eq(serialize(project).play, { ...PLAY_DEFAULTS });
+
+  /* Gültige Werte überleben den Roundtrip. */
+  const saved = serialize(project);
+  saved.arp = { enabled: true, mode: 'updown', rate: '1/32', gate: 0.35, octaves: 2, chord: 'min7' };
+  saved.play = { scale: 'dorian', scaleRoot: 2, chord: 'sus4' };
+  const back = deserialize(JSON.stringify(saved));
+  assert(back.ok, back.errors.join(' | '));
+  eq(back.project.arp, saved.arp);
+  eq(back.project.play, saved.play);
+
+  /* Alle erlaubten Aufzählungen werden akzeptiert. */
+  for (const mode of ARP_MODES) {
+    const ok = serialize(project);
+    ok.arp.mode = mode;
+    assert(validateProject(ok).ok, `Modus ${mode} muss erlaubt sein`);
+  }
+  for (const rate of ARP_RATE_IDS) {
+    const ok = serialize(project);
+    ok.arp.rate = rate;
+    assert(validateProject(ok).ok, `Raster ${rate} muss erlaubt sein`);
+  }
+  for (const chord of ARP_CHORD_IDS) {
+    const ok = serialize(project);
+    ok.arp.chord = chord;
+    ok.play.chord = chord;
+    assert(validateProject(ok).ok, `Akkord "${chord}" muss erlaubt sein`);
+  }
+  for (const scale of SCALE_IDS) {
+    const ok = serialize(project);
+    ok.play.scale = scale;
+    assert(validateProject(ok).ok, `Skala "${scale}" muss erlaubt sein`);
+  }
+
+  /* Fehlerfälle. */
+  const badMode = serialize(project);
+  badMode.arp.mode = 'seitenwaerts';
+  const r1 = validateProject(badMode);
+  assert(!r1.ok && r1.errors.join(' ').includes('arp.mode'), r1.errors.join(' | '));
+
+  const badRate = serialize(project);
+  badRate.arp.rate = '1/3';
+  const r2 = validateProject(badRate);
+  assert(!r2.ok && r2.errors.join(' ').includes('arp.rate'), r2.errors.join(' | '));
+
+  const badGate = serialize(project);
+  badGate.arp.gate = 5;
+  const r3 = validateProject(badGate);
+  assert(!r3.ok && r3.errors.join(' ').includes('arp.gate'), r3.errors.join(' | '));
+
+  const badOct = serialize(project);
+  badOct.arp.octaves = 9;
+  const r4 = validateProject(badOct);
+  assert(!r4.ok && r4.errors.join(' ').includes('arp.octaves'), r4.errors.join(' | '));
+
+  const badScale = serialize(project);
+  badScale.play.scale = 'phrygisch';
+  const r5 = validateProject(badScale);
+  assert(!r5.ok && r5.errors.join(' ').includes('play.scale'), r5.errors.join(' | '));
+
+  const badRoot = serialize(project);
+  badRoot.play.scaleRoot = 12;
+  const r6 = validateProject(badRoot);
+  assert(!r6.ok && r6.errors.join(' ').includes('play.scaleRoot'), r6.errors.join(' | '));
+
+  const unknown = serialize(project);
+  unknown.arp.extra = 1;
+  unknown.play.extra = 1;
+  const warned = validateProject(unknown);
+  assert(warned.ok, warned.errors.join(' | '));
+  assert(warned.warnings.some((w) => w.includes('arp.extra')), warned.warnings.join(' | '));
+  assert(warned.warnings.some((w) => w.includes('play.extra')), warned.warnings.join(' | '));
+
+  const noObj = serialize(project);
+  noObj.arp = 'ja';
+  assert(!validateProject(noObj).ok, 'arp muss ein Objekt sein');
+  const noPlay = serialize(project);
+  noPlay.play = [];
+  assert(!validateProject(noPlay).ok, 'play muss ein Objekt sein');
+
+  /* v6 → v7: additive Defaults, Rest bleibt. */
+  const v6 = serialize(project);
+  v6.version = 6;
+  delete v6.arp;
+  delete v6.play;
+  const migrated = deserialize(JSON.stringify(v6));
+  assert(migrated.ok, migrated.errors.join(' | '));
+  eq(migrated.migratedFrom, 6);
+  eq(migrated.project.version, PROJECT_VERSION);
+  eq(migrated.project.arp, { ...ARP_DEFAULTS });
+  eq(migrated.project.play, { ...PLAY_DEFAULTS });
+  eq(migrated.project.tracks.length, 1);
 });

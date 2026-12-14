@@ -6,6 +6,10 @@
     <title>Sonic DSP — Modulation Matrix</title>
     <meta name="description" content="Polyphoner Web-Audio-Synthesizer mit Modulationsmatrix, Loop-Recorder und Transport." />
     <link rel="stylesheet" href="css/style.css" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <meta name="theme-color" content="#0a0d12" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d1116'/%3E%3Cpath d='M6 20 L11 10 L16 22 L21 8 L26 18' stroke='%23ffb245' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -72,8 +76,12 @@
         </div>
 
         <div class="tp-group tp-actions">
-          <button class="btn ghost" id="metroBtn" type="button" title="Metronom">Metro</button>
+          <button class="btn ghost" id="metroBtn" type="button" title="Metronom (erster Schlag betont)">Metro</button>
+          <span class="metro-dot" id="metroDot" aria-hidden="true"></span>
           <button class="btn ghost" id="undoBtn" type="button" title="Letzten Take verwerfen">Undo</button>
+          <button class="btn ghost" id="histUndoBtn" type="button" title="Letzte Änderung zurücknehmen (Strg/Cmd+Z)">↶</button>
+          <button class="btn ghost" id="histRedoBtn" type="button" title="Letzte Änderung wiederholen (Strg/Cmd+Shift+Z)" disabled>↷</button>
+          <button class="btn ghost" id="safeBtn" type="button" title="Sicherheitsstand wiederherstellen (letzter Autosave)">Sicherung</button>
           <button class="btn ghost" id="clearClipBtn" type="button" title="Loop leeren">Clear Clip</button>
         </div>
 
@@ -235,6 +243,19 @@
             </div>
           </section>
 
+          <section class="panel panel-editor">
+            <div class="panel-head">
+              <h2>Noten-Editor</h2>
+              <div class="panel-actions">
+                <span class="tag" id="editorTag">LEER</span>
+                <button class="btn ghost" id="quantizeNotesBtn" type="button" title="Alle Noten auf das Quantize-Raster rasten">Quantize</button>
+              </div>
+            </div>
+            <div class="panel-body">
+              <div id="noteEditor"></div>
+            </div>
+          </section>
+
           <section class="panel panel-matrix">
             <div class="panel-head">
               <h2>Modulation Matrix</h2>
@@ -341,6 +362,108 @@
             </div>
           </section>
 
+          <section class="panel panel-arp">
+            <div class="panel-head">
+              <h2>Arp &amp; Spiel</h2>
+              <span class="tag" id="arpTag">AUS</span>
+            </div>
+            <div class="panel-body">
+              <div class="arp-row">
+                <label class="arp-toggle">
+                  <input type="checkbox" id="arpEnabled" />
+                  <span>ARP</span>
+                </label>
+                <label class="arp-field">
+                  <span>MODE</span>
+                  <select id="arpMode" class="mini-select" aria-label="Arp-Modus">
+                    <option value="up">AUF</option>
+                    <option value="down">AB</option>
+                    <option value="updown">AUF/AB</option>
+                    <option value="random">ZUFALL</option>
+                    <option value="asplayed">ANSCHLAG</option>
+                  </select>
+                </label>
+                <label class="arp-field">
+                  <span>RATE</span>
+                  <select id="arpRate" class="mini-select" aria-label="Arp-Raster">
+                    <option value="1/8">1/8</option>
+                    <option value="1/16">1/16</option>
+                    <option value="1/32">1/32</option>
+                  </select>
+                </label>
+                <label class="arp-field">
+                  <span>OCT</span>
+                  <select id="arpOctaves" class="mini-select" aria-label="Arp-Oktaven">
+                    <option value="1">1</option>
+                    <option value="2">2</option>
+                    <option value="3">3</option>
+                  </select>
+                </label>
+              </div>
+              <div class="arp-row">
+                <label class="arp-field">
+                  <span>GATE</span>
+                  <input id="arpGate" class="arp-gate" type="range" min="0.1" max="1" step="0.05" value="0.6" aria-label="Arp-Gate" />
+                </label>
+                <label class="arp-field">
+                  <span>AKKORD</span>
+                  <select id="arpChord" class="mini-select" aria-label="Arp-Akkord">
+                    <option value="">—</option>
+                    <option value="maj">MAJ</option>
+                    <option value="min">MIN</option>
+                    <option value="maj7">MAJ7</option>
+                    <option value="min7">MIN7</option>
+                    <option value="sus4">SUS4</option>
+                    <option value="pow5">PWR</option>
+                  </select>
+                </label>
+              </div>
+              <div class="arp-row">
+                <label class="arp-field">
+                  <span>SKALA</span>
+                  <select id="playScale" class="mini-select" aria-label="Tonleiter">
+                    <option value="">—</option>
+                    <option value="major">DUR</option>
+                    <option value="minor">MOL</option>
+                    <option value="penta">PENTA</option>
+                    <option value="dorian">DOR</option>
+                    <option value="blues">BLUES</option>
+                  </select>
+                </label>
+                <label class="arp-field">
+                  <span>GRUND</span>
+                  <select id="playScaleRoot" class="mini-select" aria-label="Grundton der Tonleiter">
+                    <option value="0">C</option>
+                    <option value="1">C#</option>
+                    <option value="2">D</option>
+                    <option value="3">D#</option>
+                    <option value="4">E</option>
+                    <option value="5">F</option>
+                    <option value="6">F#</option>
+                    <option value="7">G</option>
+                    <option value="8">G#</option>
+                    <option value="9">A</option>
+                    <option value="10">A#</option>
+                    <option value="11">B</option>
+                  </select>
+                </label>
+                <label class="arp-field">
+                  <span>GRIFF</span>
+                  <select id="playChord" class="mini-select" aria-label="Akkord beim Greifen">
+                    <option value="">—</option>
+                    <option value="maj">MAJ</option>
+                    <option value="min">MIN</option>
+                    <option value="maj7">MAJ7</option>
+                    <option value="min7">MIN7</option>
+                    <option value="sus4">SUS4</option>
+                    <option value="pow5">PWR</option>
+                  </select>
+                </label>
+              </div>
+              <p class="hint">Arp spielt gehaltene Noten im Raster · Skala rastet Tasten · Griff macht aus einer Note einen Akkord</p>
+            </div>
+          </section>
+
           <section class="panel panel-midi">
             <div class="panel-head">
               <h2>MIDI In</h2>
@@ -351,6 +474,18 @@
             </div>
             <div class="panel-body">
               <div class="midi-devices" id="midiDevices"></div>
+              <div class="midi-out">
+                <label class="midi-out-label">
+                  <span>MIDI OUT</span>
+                  <select id="midiOutPort" class="mini-select" aria-label="MIDI-Ausgang" disabled>
+                    <option value="">— kein Gerät —</option>
+                  </select>
+                </label>
+                <label class="midi-out-check">
+                  <input type="checkbox" id="midiOutClock" />
+                  <span>CLOCK</span>
+                </label>
+              </div>
               <div class="midi-learn">
                 <label class="midi-learn-label">
                   <span>LERNEN</span>

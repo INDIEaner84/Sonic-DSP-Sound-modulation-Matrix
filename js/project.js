@@ -7,10 +7,10 @@
 import { Clip } from './clip.js';
 import { buildPatch, getIn, PATCH_RANGES, PATCH_ENUMS, SOURCES, DESTS, DEFAULT_PATCH } from './state.js';
 
-export const PROJECT_VERSION = 6;
+export const PROJECT_VERSION = 7;
 
 /** Versionen, die beim Laden übernommen werden (ältere werden migriert). */
-export const SUPPORTED_VERSIONS = [1, 2, 3, 4, 5, 6];
+export const SUPPORTED_VERSIONS = [1, 2, 3, 4, 5, 6, 7];
 
 /** Szenen: mehrere Clips je Spur, die im Song-Modus in einer Kette laufen. */
 export const SCENE_NAMES = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
@@ -184,6 +184,30 @@ export const BEATS_PER_BAR = 4;
 
 export const MIDI_DEFAULTS = { binds: [] };
 
+/** Arpeggiator (pro Projekt, wirkt auf die aktive Spur beim Spielen). */
+export const ARP_DEFAULTS = {
+  enabled: false,
+  mode: 'up',
+  rate: '1/16',
+  gate: 0.6,
+  octaves: 1,
+  chord: '',
+};
+export const ARP_MODES = ['up', 'down', 'updown', 'random', 'asplayed'];
+export const ARP_RATE_IDS = ['1/8', '1/16', '1/32'];
+export const ARP_CHORD_IDS = ['', 'maj', 'min', 'maj7', 'min7', 'sus4', 'pow5'];
+export const ARP_MAX_HELD = 16;
+
+/** Spielhilfe: Skala/Snap und Akkord beim Greifen (pro Projekt). */
+export const PLAY_DEFAULTS = {
+  scale: '', // '' = aus, sonst Skalen-ID
+  scaleRoot: 0, // 0 = C
+  chord: '', // '' = aus, sonst Akkord-ID (eine Note → Akkord)
+};
+
+/** Skalen (spiegelt js/arp.js, hier für Schema-Prüfung ohne Import-Zyklus). */
+export const SCALE_IDS = ['', 'major', 'minor', 'penta', 'dorian', 'blues'];
+
 /** Insert-Effekt je Spur: Sättigung mit Makeup-Gain (0 = aus). */
 export const INSERT_DEFAULTS = { drive: 0 };
 
@@ -210,6 +234,10 @@ export const LIMITS = {
   maxScenes: 8,
   maxChain: 64,
   maxSceneName: 8,
+  minArpGate: 0.1,
+  maxArpGate: 1,
+  minArpOctaves: 1,
+  maxArpOctaves: 3,
 };
 
 export const QUANTIZE_STEPS = [0, 60, 120, 240]; // OFF, 1/32, 1/16, 1/8 (PPQ 480)
@@ -348,6 +376,8 @@ export function createProject(overrides = {}) {
       chain: chain.length ? chain : [activeSceneId],
     },
     fx: { ...FX_DEFAULTS, ...(overrides.fx || {}) },
+    arp: { ...ARP_DEFAULTS, ...(overrides.arp || {}) },
+    play: { ...PLAY_DEFAULTS, ...(overrides.play || {}) },
     midi: {
       binds: Array.isArray(overrides.midi && overrides.midi.binds)
         ? overrides.midi.binds.map((b) => ({ ...b }))
@@ -760,6 +790,86 @@ function validateMidi(raw, errors, warnings) {
   return midi;
 }
 
+function validateArp(raw, errors, warnings) {
+  const arp = { ...ARP_DEFAULTS };
+  if (raw === undefined) return arp;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    errors.push('arp: Objekt erwartet');
+    return arp;
+  }
+  for (const key of Object.keys(raw)) {
+    if (!(key in ARP_DEFAULTS)) {
+      warnings.push(`arp.${key}: unbekanntes Feld ignoriert`);
+      continue;
+    }
+    const v = raw[key];
+    switch (key) {
+      case 'enabled':
+        if (typeof v !== 'boolean') errors.push(`arp.enabled: true/false erwartet (${v})`);
+        else arp.enabled = v;
+        break;
+      case 'mode':
+        if (!ARP_MODES.includes(v)) errors.push(`arp.mode: "${v}" nicht erlaubt (${ARP_MODES.join(' / ')})`);
+        else arp.mode = v;
+        break;
+      case 'rate':
+        if (!ARP_RATE_IDS.includes(v)) errors.push(`arp.rate: "${v}" nicht erlaubt (${ARP_RATE_IDS.join(' / ')})`);
+        else arp.rate = v;
+        break;
+      case 'gate':
+        if (!isNum(v) || v < LIMITS.minArpGate || v > LIMITS.maxArpGate) {
+          errors.push(`arp.gate: Zahl ${LIMITS.minArpGate}…${LIMITS.maxArpGate} erwartet (${v})`);
+        } else arp.gate = v;
+        break;
+      case 'octaves':
+        if (!isInt(v) || v < LIMITS.minArpOctaves || v > LIMITS.maxArpOctaves) {
+          errors.push(`arp.octaves: ganzzahlig ${LIMITS.minArpOctaves}…${LIMITS.maxArpOctaves} erwartet (${v})`);
+        } else arp.octaves = v;
+        break;
+      case 'chord':
+        if (!ARP_CHORD_IDS.includes(v)) errors.push(`arp.chord: "${v}" nicht erlaubt (${ARP_CHORD_IDS.join(' / ')})`);
+        else arp.chord = v;
+        break;
+      default:
+        break;
+    }
+  }
+  return arp;
+}
+
+function validatePlay(raw, errors, warnings) {
+  const play = { ...PLAY_DEFAULTS };
+  if (raw === undefined) return play;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    errors.push('play: Objekt erwartet');
+    return play;
+  }
+  for (const key of Object.keys(raw)) {
+    if (!(key in PLAY_DEFAULTS)) {
+      warnings.push(`play.${key}: unbekanntes Feld ignoriert`);
+      continue;
+    }
+    const v = raw[key];
+    switch (key) {
+      case 'scale':
+        if (!SCALE_IDS.includes(v)) errors.push(`play.scale: "${v}" nicht erlaubt (${SCALE_IDS.join(' / ')})`);
+        else play.scale = v;
+        break;
+      case 'scaleRoot':
+        if (!isInt(v) || v < 0 || v > 11) errors.push(`play.scaleRoot: ganzzahlig 0…11 erwartet (${v})`);
+        else play.scaleRoot = v;
+        break;
+      case 'chord':
+        if (!ARP_CHORD_IDS.includes(v)) errors.push(`play.chord: "${v}" nicht erlaubt (${ARP_CHORD_IDS.join(' / ')})`);
+        else play.chord = v;
+        break;
+      default:
+        break;
+    }
+  }
+  return play;
+}
+
 function validateFx(raw, errors, warnings) {
   const fx = { ...FX_DEFAULTS };
   if (raw === undefined) return fx;
@@ -833,6 +943,14 @@ function migrateV1toV2(raw) {
   return out;
 }
 
+function migrateV6toV7(raw) {
+  const out = structuredClone(raw);
+  out.version = 7;
+  if (out.arp === undefined) out.arp = { ...ARP_DEFAULTS };
+  if (out.play === undefined) out.play = { ...PLAY_DEFAULTS };
+  return out;
+}
+
 function migrateV5toV6(raw) {
   const out = structuredClone(raw);
   out.version = 6;
@@ -893,6 +1011,7 @@ export function migrate(raw) {
   if (out.version === 3) out = migrateV3toV4(out);
   if (out.version === 4) out = migrateV4toV5(out);
   if (out.version === 5) out = migrateV5toV6(out);
+  if (out.version === 6) out = migrateV6toV7(out);
   return out;
 }
 
@@ -923,7 +1042,7 @@ export function validateProject(raw) {
   const KNOWN_PROJECT_KEYS = new Set([
     'version', 'name', 'bpm', 'bars', 'quantizeStep', 'swing', 'metronome',
     'master', 'modWheel', 'activeTrackId', 'scenes', 'activeSceneId', 'song',
-    'fx', 'midi', 'tracks',
+    'fx', 'midi', 'arp', 'play', 'tracks',
   ]);
   for (const key of Object.keys(data)) {
     if (!KNOWN_PROJECT_KEYS.has(key)) warnings.push(`${key}: unbekanntes Feld ignoriert`);
@@ -1043,6 +1162,8 @@ export function validateProject(raw) {
 
   const fx = validateFx(data.fx, errors, warnings);
   const midi = validateMidi(data.midi, errors, warnings);
+  const arp = validateArp(data.arp, errors, warnings);
+  const play = validatePlay(data.play, errors, warnings);
 
   if (errors.length) return { ok: false, project: null, errors, warnings };
 
@@ -1066,6 +1187,8 @@ export function validateProject(raw) {
       song,
       fx,
       midi,
+      arp,
+      play,
       tracks,
     },
     migratedFrom,
@@ -1083,6 +1206,8 @@ export function serialize(project) {
   return {
     version: PROJECT_VERSION,
     fx: { ...FX_DEFAULTS, ...(project.fx || {}) },
+    arp: { ...ARP_DEFAULTS, ...(project.arp || {}) },
+    play: { ...PLAY_DEFAULTS, ...(project.play || {}) },
     midi: { binds: (project.midi && Array.isArray(project.midi.binds) ? project.midi.binds : []).map((b) => ({ ...b })) },
     name: project.name,
     bpm: project.bpm,
