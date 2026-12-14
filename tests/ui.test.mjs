@@ -255,6 +255,13 @@ if (!JSDOM) {
     eq(parsed.tracks.length, 2);
   });
 
+  test('Export-Erinnerung: Chip warnt vor fehlendem JSON-Export', async () => {
+    /* Autosave aus den vorherigen Tests läuft; der Button noch nie gedrückt. */
+    await wait(900);
+    const chip = doc.getElementById('saveState');
+    assert(chip.textContent.includes('Export offen'), `Chip ohne Export-Erinnerung: ${chip.textContent}`);
+  });
+
   test('JSON-Export löst Download aus', async () => {
     doc.getElementById('saveBtn').click();
     await wait(20);
@@ -900,6 +907,52 @@ if (!JSDOM) {
     }
     doc.getElementById('panicBtn').click();
     await wait(10);
+    eq(errors, []);
+  });
+
+  test('Template-Laden: Auswahl, Bestätigung, Ersetzen und Undo', async () => {
+    const select = doc.getElementById('templateSelect');
+    const btn = doc.getElementById('templateBtn');
+    assert(select && btn, 'Template-Controls fehlen');
+    eq(select.options.length, 4, 'Platzhalter + 3 Templates');
+    eq(btn.disabled, true, 'ohne Auswahl deaktiviert');
+
+    select.value = 'solo-lead';
+    select.dispatchEvent(new window.Event('change', { bubbles: true }));
+    eq(btn.disabled, false, 'mit Auswahl klickbar');
+
+    const prevName = project.name;
+    const prevTracks = project.tracks.length;
+    const prevNotes = project.tracks[0].clips[project.activeSceneId].count;
+    const prevScene = project.activeSceneId;
+
+    window.confirm = () => true; // Bestätigung im Test erlauben
+    btn.click();
+    await wait(40);
+    eq(project.name, 'Solo Lead', 'Template ersetzt das Projekt');
+    eq(project.tracks[0].instrument, 'synth');
+    assert(project.tracks[0].clips[project.activeSceneId].count >= 10, 'Lead-Pattern geladen');
+    window.confirm = () => false; // danach zurück auf die Test-Default-Einstellung
+
+    /* Undo stellt den vorherigen Stand wieder her. */
+    const undoBtn = doc.getElementById('histUndoBtn');
+    assert(!undoBtn.disabled, 'Undo verfügbar nach Template-Laden');
+    undoBtn.click();
+    await wait(30);
+    eq(project.name, prevName, 'Undo stellt den Namen wieder her');
+    eq(project.tracks.length, prevTracks, 'Undo stellt die Spurzahl wieder her');
+    eq(project.tracks[0].clips[project.activeSceneId].count, prevNotes, 'Undo stellt die Noten wieder her');
+    eq(errors, []);
+  });
+
+  test('Offline-Bounce: ohne OfflineAudioContext sauberer Fehler statt Absturz', async () => {
+    const btn = doc.getElementById('offBounceBtn');
+    assert(btn, 'Offline-Button fehlt');
+    btn.click();
+    await wait(80);
+    const text = doc.getElementById('toast').textContent;
+    assert(text.includes('Offline-Bounce') && text.includes('OfflineAudioContext'), `Toast zeigt keine Ursache: ${text}`);
+    eq(btn.disabled, false, 'Button wieder entsperrt');
     eq(errors, []);
   });
 }

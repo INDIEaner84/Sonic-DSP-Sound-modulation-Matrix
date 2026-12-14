@@ -18,6 +18,8 @@ const SHELL = [
   './js/clock.js',
   './js/history.js',
   './js/pwa.js',
+  './js/templates.js',
+  './js/bounce.js',
   './js/arp.js',
   './js/midi-out.js',
   './js/midi-input.js',

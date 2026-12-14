@@ -610,3 +610,43 @@ geladene `.sf2` werden nicht abgefangen. Über `file://` wird die Registrierung
 
 **Folge:** Neue Dateien müssen in `SHELL` in `sw.js` eingetragen werden (sonst
 fehlen sie offline) — dafür gibt es keinen Build-Schritt, der das automatisch tut.
+
+## Status Welle 12 — Templates, Offline-Bounce, Export-Erinnerung
+
+| Paket | Status |
+| --- | --- |
+| P12.1 `js/templates.js`: 3 deterministische Start-Projekte (Solo Lead, Drum-Loop, Chord-Drift) | umgesetzt, 6 Projekt-Tests |
+| P12.2 `js/bounce.js`: reiner Plan (`buildBouncePlan`) + Browser-Render (`renderBounce`) | umgesetzt, 8 Plan-Tests |
+| P12.3 Export-Erinnerung (Chip + einmaliger Toast nach erstem Autosave) | umgesetzt, 1 UI-Test |
+| P12.4 Doku (README, dieses Update, UEBERGABE) | dieses Update |
+
+### E-47 — Templates sind Bau-Funktion, keine Daten-Blobs
+
+`js/templates.js` baut das Projekt in Code (`buildTemplate`), nicht als JSON-Template.
+Begründung: Keys, Takte und Akkorde gehören zur Logik der App; ein JSON-Blob wäre ein
+zweites Projektformat. Stattdessen: nach dem Bau läuft
+`validateProject(serialize(project))` — ein kaputter Template-Bau wird sofort sichtbar,
+dieselbe Prüfung wie für importierte Projekte.
+
+**Folge:** `replaceProject` übernimmt das Template unverändert; der Vorzustand liegt
+in der Historie (`capture` vor dem Laden) und im Sicherungs-Autosave.
+
+### E-48 — Offline-Bounce als reiner Plan + Browser-Renderer
+
+`buildBouncePlan` legt jede Aufführung als Zeitleiste fest (Loops × Szenen/Song-Kette,
+Swing, Mute/Solo, Metronom optional) und ist ohne `OfflineAudioContext` testbar.
+`renderBounce` baut einen echten `OfflineAudioContext`, spielt denselben Voice-Pfad
+wie der Live-Modus (`Engine` + `OfflineAudioContext` für alle Instrumente) und
+kodert danach via `encodeWav` (bestehender Pfad aus dem Mitschnitt).
+
+**Grenze:** die Synth-Hüllkurve (ADSR) und die Matrix/LFOs laufen im 15-ms-Takt
+(Live-Kurs); Piano/Drums/SF2 rendern über geplante Hüllkurven nativ. WAV-Größe
+(`bounceCost`) ist transparent in der UI sichtbar. Browser-Abnahme des Renders bleibt offen.
+
+### E-49 — Export-Erinnerung: einmal pro Session, nicht monoton
+
+Der Chip in der Projektleiste schreibt „gespeichert HH:MM:SS · Export offen", sobald
+Autosave lief. Ein einmaliger Toast nach dem ersten Autosave erinnert an den
+JSON-Download — aber nur einmal, und nur solange `saveBtn` noch nie gedrückt war
+(`exportedOnce`). Der Stand danach ist lautlos: der Nutzer hat sich exportiert,
+ansonsten sieht der Chip das bis zur nächsten Sitzung.

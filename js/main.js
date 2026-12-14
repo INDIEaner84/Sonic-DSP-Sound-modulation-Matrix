@@ -57,6 +57,8 @@ import { createSampleBank } from './sampler.js';
 import { createHistory } from './history.js';
 import { arpSequence, chordNotes, snapToScale, SCALES, CHORDS } from './arp.js';
 import { createMidiOutput } from './midi-out.js';
+import { buildTemplate, templateList } from './templates.js';
+import { renderBounce, bounceCost } from './bounce.js';
 import { registerServiceWorker } from './pwa.js';
 
 /* Vom Nutzer geladene SF2-Bank (nur im Speicher, kein Asset im Projekt). */
@@ -346,6 +348,8 @@ function toast(message, kind = 'info') {
 
 let saveTimer = null;
 let lastSaveAt = null;
+let exportedOnce = false; // „Speichern als JSON" je Session einmal gedrückt?
+let exportReminded = false;
 
 function setSaveState(text, kind = '') {
   const el = document.getElementById('saveState');
@@ -358,13 +362,18 @@ function saveNow() {
   const result = saveLocal(project);
   if (result.ok) {
     lastSaveAt = result.at;
-    setSaveState(`gespeichert ${lastSaveAt.toLocaleTimeString('de-DE')}`, 'ok');
+    const hint = exportedOnce ? '' : ' · Export offen';
+    setSaveState(`gespeichert ${lastSaveAt.toLocaleTimeString('de-DE')}${hint}`, exportedOnce ? 'ok' : 'dirty');
     /* Sicherungsstand: der letzte erfolgreiche Autosave („Sicherung" holt ihn zurück). */
     try {
       safeSnapshot = snapshotProject();
       renderHistoryButtons();
     } catch (err) {
       /* egal */
+    }
+    if (!exportedOnce && !exportReminded) {
+      exportReminded = true;
+      toast('Projekt nur in diesem Browser gesichert — einmal „Save JSON" als Backup drücken', 'warn');
     }
   } else {
     setSaveState(result.error || 'nicht gespeichert', 'err');
@@ -1071,6 +1080,7 @@ projectNameInput.addEventListener('change', () => {
 function downloadJson() {
   const json = JSON.stringify(serialize(project), null, 2);
   const ok = downloadBlob(new Blob([json], { type: 'application/json' }), safeFilename(project.name, 'json'));
+  if (ok) exportedOnce = true;
   toast(ok ? 'Projekt als JSON gespeichert' : 'Download nicht verfügbar', ok ? 'ok' : 'warn');
   saveNow();
 }
@@ -1127,6 +1137,43 @@ function replaceProject(next) {
 }
 
 document.getElementById('saveBtn').addEventListener('click', downloadJson);
+
+/* -------------------------------------------------------------- Templates */
+
+const templateSelect = document.getElementById('templateSelect');
+const templateBtn = document.getElementById('templateBtn');
+for (const t of templateList()) {
+  const option = document.createElement('option');
+  option.value = t.id;
+  option.textContent = `${t.name} — ${t.desc}`;
+  templateSelect.appendChild(option);
+}
+function syncTemplateBtn() {
+  if (templateBtn) templateBtn.disabled = !templateSelect.value;
+}
+templateSelect.addEventListener('change', syncTemplateBtn);
+syncTemplateBtn();
+
+function loadTemplate() {
+  const id = templateSelect.value;
+  if (!id) return;
+  let next;
+  try {
+    next = buildTemplate(id);
+  } catch (err) {
+    toast('Template nicht nutzbar: ' + err.message, 'warn');
+    return;
+  }
+  if (typeof window.confirm !== 'function' || window.confirm(`Projekt durch „${next.name}" ersetzen? Aktueller Stand geht in die Sicherung (↶ rückgängig möglich).`)) {
+    capture('Template laden');
+    replaceProject(next);
+    toast(`Template „${next.name}" geladen — Undo (↶) macht rückgängig`, 'ok');
+    templateSelect.value = '';
+    syncTemplateBtn();
+  }
+}
+
+if (templateBtn) templateBtn.addEventListener('click', loadTemplate);
 
 
 /* ----------------------------------------------------------------- Szenen */
@@ -1769,6 +1816,51 @@ async function bounceMix() {
 }
 
 if (bounceBtn) bounceBtn.addEventListener('click', bounceMix);
+
+/* --------------------------------------------------- Offline-Bounce (WAV) */
+
+const offBounceBtn = document.getElementById('offBounceBtn');
+let offBounceBusy = false;
+
+async function offBounce() {
+  if (offBounceBusy) return;
+  const loops = clamp(Number(bounceLoops && bounceLoops.value) || 1, 1, 8);
+  const cost = bounceCost(project, loops);
+  offBounceBusy = true;
+  const label = offBounceBtn ? offBounceBtn.textContent : '';
+  if (offBounceBtn) offBounceBtn.disabled = true;
+  if (offBounceBtn) offBounceBtn.textContent = `Offline… ${cost.duration.toFixed(0)}s`;
+
+  try {
+    const result = await renderBounce(project, {
+      loops,
+      bank: typeof sampleBank !== 'undefined' ? sampleBank : null,
+      onProgress: (p) => {
+        if (offBounceBtn) offBounceBtn.textContent = `Offline… ${Math.round(p * 100)} %`;
+      },
+    });
+    if (!result.ok) {
+      toast('Offline-Bounce fehlgeschlagen: ' + (result.error || 'unbekannt'), 'err');
+      return;
+    }
+    if (downloadBlob(result.blob, safeFilename(`${project.name}-bounce`, 'wav'))) {
+      toast(
+        `Offline-WAV gespeichert (${result.duration.toFixed(1)} s, ${result.loops} Loop${result.loops > 1 ? 's' : ''}) · ${((result.bytes || 0) / 1e6).toFixed(1)} MB`,
+        'ok'
+      );
+    } else {
+      toast('WAV-Download nicht verfügbar', 'warn');
+    }
+  } finally {
+    offBounceBusy = false;
+    if (offBounceBtn) {
+      offBounceBtn.disabled = false;
+      offBounceBtn.textContent = label || 'Bounce ⤓ Offline';
+    }
+  }
+}
+
+if (offBounceBtn) offBounceBtn.addEventListener('click', offBounce);
 
 const fileInput = document.getElementById('fileInput');
 document.getElementById('loadBtn').addEventListener('click', () => fileInput.click());

@@ -223,6 +223,11 @@
                   <button class="btn ghost" id="loadBtn" type="button" title="Projekt aus JSON laden">Load</button>
                   <button class="btn ghost" id="newBtn" type="button" title="Neues Projekt">New</button>
                   <span class="proj-sep" aria-hidden="true"></span>
+                  <select id="templateSelect" class="mini-select" aria-label="Template wählen">
+                    <option value="">Template…</option>
+                  </select>
+                  <button class="btn ghost" id="templateBtn" type="button" title="Projekt durch das gewählte Template ersetzen (rückgängig per ↶)" disabled>Laden</button>
+                  <span class="proj-sep" aria-hidden="true"></span>
                   <button class="btn ghost" id="midiExportBtn" type="button" title="Als MIDI-Datei exportieren">MIDI ⤓</button>
                   <select id="midiRepeats" class="mini-select" aria-label="Loop-Wiederholungen im MIDI-Export">
                     <option value="1">1×</option>
@@ -232,7 +237,8 @@
                   <button class="btn ghost" id="midiImportBtn" type="button" title="MIDI-Datei importieren">MIDI ⤒</button>
                   <span class="proj-sep" aria-hidden="true"></span>
                   <button class="btn ghost" id="bounceBtn" type="button" title="Mix in Echtzeit aufnehmen und als WAV speichern">Mix ⤓ WAV</button>
-                  <select id="bounceLoops" class="mini-select" aria-label="Loops für den Mitschnitt">
+                  <button class="btn ghost" id="offBounceBtn" type="button" title="Offline rendern (48 kHz, keine Echtzeit-Grenze) → WAV">Bounce ⤓ Offline</button>
+                  <select id="bounceLoops" class="mini-select" aria-label="Loops für Mix und Bounce">
                     <option value="1">1 Loop</option>
                     <option value="2" selected>2 Loops</option>
                     <option value="4">4 Loops</option>

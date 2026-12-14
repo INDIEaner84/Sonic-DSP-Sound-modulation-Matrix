@@ -207,6 +207,39 @@ nennt die Aktion („Rückgängig: Note verschieben").
 Arp, Skala und Griff liegen im Projekt (Schema v7: `project.arp`, `project.play`)
 und damit im JSON und im Autosave.
 
+### Start-Templates
+
+Die Projektleiste bietet drei fertige Starter-Projekte — direkt ladbar statt leerer
+Seite:
+
+| Template | Inhalt |
+| --- | --- |
+| **Solo Lead** | Synth-Lead mit Achtel-Motiv (4 Takte, 120 BPM) |
+| **Drum-Loop** | Kick/Snare/Hats, 4 Takte, 110 BPM |
+| **Chord-Drift** | Softpiano, 2 Szenen A→B mit Song-Kette, Arp an (96 BPM) |
+
+Ein Template **ersetzt** das aktuelle Projekt — `Undo (↶)` stellt den vorherigen
+Stand zurück, die Historie (60 Schritte) merkt den Vorzustand. Laden über
+„Template…" + „Laden".
+
+### Offline-Bounce
+
+| Element | Wirkung |
+| --- | --- |
+| **Mix ⤓ WAV** | Echtzeit-Mitschnitt (bestehender Pfad, `MediaStreamDestination`) |
+| **Bounce ⤓ Offline** | `OfflineAudioContext`, 48 kHz, 2 s Ausklang nach dem letzten Loop, in der gewählten Loop-Zahl |
+
+Beide Exportieren als WAV. Der Offline-Bounce rendert mit denselben Voice-Klassen
+(Synth/Piano/Drums/SF2) — **Piano, Drums und Samples** laufen vollständig über
+geplante Hüllkurven; die **Synth-Hüllkurve/Matrix/LFOs** laufen wie in der Live-Kette
+im 15-ms-Takt, d. h. Piano/Drums/SF2 sind dort der voll verlässlichere Pfad.
+Metronom bleibt im Bounce wie im Mix außen vor (Standard). `buildBouncePlan`
+kennt allerdings `includeMetronome` — der Browser-UI nutzt es aktuell nicht.
+
+Bekannte Grenze: das Rendering in einem realen `OfflineAudioContext` kann nur im
+Browser verifiziert werden — der Plan (`buildBouncePlan`) ist rein und getestet,
+der Render-Pfad wird jsdom-seitig nur bis zum Fehlerpfad geprüft.
+
 ### MIDI-Ausgang und Offline-Betrieb
 
 | Element | Wirkung |
@@ -334,6 +367,7 @@ komplette UI-Fluss (Spur anlegen, umbenennen, aufnehmen, exportieren, importiere
 | E9 | Sample-Instrumente aus eigener `.sf2`-Datei | fertig: Parser, Sample-Stimme, Schema v6, UI — Browser-Abnahme mit echter Datei offen |
 | E10 | Noten-Editor, Undo/Redo, Sicherung, Metronom-Akzent (Schema v7) | fertig: Editor + Historie getestet, Browser-Abnahme offen |
 | E11 | Arpeggiator, Skalen/Akkordgriff, MIDI-Ausgang, Offline/PWA | fertig: Logik getestet, Hardware-/Browser-Abnahme offen |
+| E12 | Start-Templates, Offline-Bounce, Export-Erinnerung | fertig: Plan + Builder getestet, Offline-Render Browser-Abnahme offen |
 
 Details und Begründungen: `docs/KOMPONIEREN-KONZEPT.md`, offene Punkte und
 Entscheidungen: `docs/PROBLEME-UND-ENTSCHEIDUNGEN.md`, Lizenz- und Verkaufsfragen:
